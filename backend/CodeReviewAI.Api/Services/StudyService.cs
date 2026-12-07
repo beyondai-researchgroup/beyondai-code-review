@@ -47,6 +47,7 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         bool usesConsentForm;
         string taskType;
         int? timerMinutes;
+        bool timerContinues;
         bool isTestParticipant;
         int? testFixedSessionId;
         bool baselineDone;
@@ -58,7 +59,8 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
                    CASE WHEN r."TimerCodeReviewEnabled" THEN r."TimerCodeReviewMinutes" ELSE NULL END,
                    p."IsTestParticipant", p."TestFixedSessionId", p."BaselineDoneAt",
                    COALESCE(r."FlowMode", 'CLASSIC') = 'PROTOCOL',
-                   COALESCE(r."ShowBeyondAiBranding", TRUE)
+                   COALESCE(r."ShowBeyondAiBranding", TRUE),
+                   COALESCE(r."TimerCodeReviewContinues", FALSE)
             FROM "Participant" p
             LEFT JOIN "Research" r ON r."Id" = p."ResearchId"
             WHERE p."ParticipantId" = @pid
@@ -79,6 +81,7 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
             baselineDone = !await infoReader.IsDBNullAsync(7, ct);
             isProtocolResearch = infoReader.GetBoolean(8);
             showBranding = infoReader.GetBoolean(9);
+            timerContinues = infoReader.GetBoolean(10);
 
             // Item 1 of the "platform improvements round 2" plan — ParticipantId is scoped per
             // research now, not globally unique, and this login form still takes only a bare id
@@ -106,7 +109,7 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         if (isTestParticipant && testFixedSessionId is not null)
         {
             var sessionId = testFixedSessionId.Value;
-            return new StudyLoginState(true, sessionId, SessionNamesById[sessionId], false, false, language, IsTestParticipant: true, TimerMinutes: timerMinutes, ShowBranding: showBranding);
+            return new StudyLoginState(true, sessionId, SessionNamesById[sessionId], false, false, language, IsTestParticipant: true, TimerMinutes: timerMinutes, TimerContinues: timerContinues, ShowBranding: showBranding);
         }
 
         // A test participant WITHOUT a fixed session is a "cycling" one (e.g. 005): they walk their
@@ -133,7 +136,7 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
             var (cycleSessionId, cycleSessionName) = next is null
                 ? (1, SessionNamesById[1])
                 : (next.Value.SessionId, next.Value.Name);
-            return new StudyLoginState(true, cycleSessionId, cycleSessionName, false, false, language, IsTestParticipant: true, TimerMinutes: timerMinutes, ShowBranding: showBranding);
+            return new StudyLoginState(true, cycleSessionId, cycleSessionName, false, false, language, IsTestParticipant: true, TimerMinutes: timerMinutes, TimerContinues: timerContinues, ShowBranding: showBranding);
         }
 
         if (usesConsentForm && !consentGiven)
@@ -141,7 +144,7 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
 
         await using var nextCmd = new NpgsqlCommand(
             """
-            SELECT ps."SessionId", s."Name", ps."SequenceOrder"
+            SELECT ps."SessionId", s."Name", ps."SequenceOrder", ps."ReviewMode", ps."ReviewAttempts"
             FROM "ParticipantSession" ps
             JOIN "Sessions" s ON s."Id" = ps."SessionId"
             WHERE ps."ParticipantId" = @pid AND ps."IsFinished" = FALSE
@@ -157,6 +160,17 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         var nextSessionId = reader.GetInt32(0);
         var nextSessionName = reader.GetString(1);
         var sequenceOrder = await reader.IsDBNullAsync(2, ct) ? (int?)null : reader.GetInt32(2);
+        var reviewMode = await reader.IsDBNullAsync(3, ct) ? null : reader.GetString(3);
+        var reviewAttempts = reader.GetInt32(4);
+
+        // Reference-review queue: the participant reviews several PRs one after another and starts each one themselves. No baseline, no researcher gate:
+        // the next unfinished PR is returned together with how far the queue has come. (Rows without a ReviewMode never reach this.)
+        if (reviewMode is not null)
+        {
+            await reader.CloseAsync();
+            var queue = await GetQueueInfoAsync(conn, participantId, reviewMode, reviewAttempts, ct);
+            return new StudyLoginState(true, nextSessionId, nextSessionName, false, false, language, TimerMinutes: timerMinutes, TimerContinues: timerContinues, ShowBranding: showBranding, Queue: queue);
+        }
 
         // "First experimental session" is SequenceOrder = 2 — not a fixed SessionId, since AI/Report
         // can be swapped per participant for counterbalancing (Excel import order). Same effective-
@@ -168,7 +182,254 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         if (effectiveSequence == 2 && !baselineDone && !isProtocolResearch)
             return new StudyLoginState(true, null, null, false, false, language, BaselineRequired: true, ShowBranding: showBranding);
 
-        return new StudyLoginState(true, nextSessionId, nextSessionName, false, false, language, TimerMinutes: timerMinutes, ShowBranding: showBranding);
+        // Laboratory design (a protocol research whose Code Review step has labMode): the session only opens once the researcher
+        // opened it from the Admin Dashboard, and the guided baseline comes before the review. Close the reader first: the gate
+        // query below uses the same connection.
+        await reader.CloseAsync();
+        if (isProtocolResearch)
+        {
+            var lab = await GetLabGateAsync(conn, participantId, nextSessionId, ct);
+            if (lab is not null)
+            {
+                if (!lab.Opened)
+                    return new StudyLoginState(true, null, null, false, false, language, ShowBranding: showBranding, WaitingForResearcher: true, UnlockAt: lab.UnlockAt);
+                var baselinePending = lab.BaselineEnabled && !lab.BaselineDone;
+                return new StudyLoginState(true, nextSessionId, nextSessionName, false, false, language, TimerMinutes: timerMinutes, TimerContinues: timerContinues, ShowBranding: showBranding,
+                    LabSession: true, LabBaselineEnabled: lab.BaselineEnabled, BaselinePending: baselinePending, ReviewPending: !baselinePending && !lab.Released);
+            }
+        }
+
+        return new StudyLoginState(true, nextSessionId, nextSessionName, false, false, language, TimerMinutes: timerMinutes, TimerContinues: timerContinues, ShowBranding: showBranding);
+    }
+
+    private static async Task<ReviewQueueInfo> GetQueueInfoAsync(NpgsqlConnection conn, string participantId, string mode, int attempts, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT COUNT(*)::int, (COUNT(*) FILTER (WHERE "IsFinished"))::int
+            FROM "ParticipantSession" WHERE "ParticipantId" = @pid AND "ReviewMode" IS NOT NULL
+            """, conn);
+        cmd.Parameters.AddWithValue("pid", participantId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        await r.ReadAsync(ct);
+        var total = r.GetInt32(0);
+        var done = r.GetInt32(1);
+        return new ReviewQueueInfo(mode, done + 1, total, done, attempts > 0);
+    }
+
+    private sealed record LabGate(bool Opened, bool BaselineEnabled, bool BaselineDone, DateTime? UnlockAt, bool Released);
+
+    /// <summary>
+    /// The laboratory gate of one session (SequenceOrder 0 is the Intro tutorial: it opens together with session 1 and has neither an instrument setup nor a release), or null when the participant's research has no laboratory Code Review step (then the
+    /// ordinary flow applies). <c>UnlockAt</c> is when the minimum gap after the previous session ends, shown to the participant.
+    /// </summary>
+    private static async Task<LabGate?> GetLabGateAsync(NpgsqlConnection conn, string participantId, int sessionId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT ps."OpenedAt" IS NOT NULL,
+                   COALESCE(step."Config"->>'baseline', 'true') <> 'false' AND COALESCE(ps."SequenceOrder", 1) > 0,
+                   ps."BaselineDoneAt" IS NOT NULL,
+                   CASE WHEN prev."FinishedAt" IS NULL THEN NULL
+                        ELSE prev."FinishedAt" + make_interval(mins => COALESCE((step."Config"->>'minGapMinutes')::int, 120)) END,
+                   ps."ReviewReleasedAt" IS NOT NULL OR COALESCE(ps."SequenceOrder", 1) = 0
+            FROM "Participant" p
+            JOIN "ParticipantSession" ps ON ps."ParticipantGuid" = p."Guid" AND ps."SessionId" = @sid
+            JOIN LATERAL (
+                SELECT s."Config" FROM "ResearchProtocolStep" s
+                WHERE s."ResearchId" = p."ResearchId" AND s."StepType" = 'EXPERIMENT'
+                  AND s."Config"->>'taskKind' = 'CODE_REVIEW' AND s."Config"->>'labMode' = 'true'
+                ORDER BY s."SortOrder", s."Id" LIMIT 1) step ON TRUE
+            LEFT JOIN "ParticipantSession" prev
+                   ON prev."ParticipantGuid" = p."Guid" AND ps."SequenceOrder" > 1 AND prev."SequenceOrder" = ps."SequenceOrder" - 1
+            WHERE p."ParticipantId" = @pid
+            LIMIT 1
+            """, conn);
+        cmd.Parameters.AddWithValue("pid", participantId);
+        cmd.Parameters.AddWithValue("sid", sessionId);
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        if (!await r.ReadAsync(ct)) return null;
+        return new LabGate(r.GetBoolean(0), r.GetBoolean(1), r.GetBoolean(2), await r.IsDBNullAsync(3, ct) ? null : r.GetDateTime(3), r.GetBoolean(4));
+    }
+
+    // ── Guided baseline (laboratory design) ───────────────────────────────────
+
+    /// <inheritdoc />
+    public async Task<BaselineStatus> GetBaselineStatusAsync(string participantId, int sessionId, CancellationToken ct)
+    {
+        await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+        var phases = await ReadBaselinePhasesAsync(conn, participantId, sessionId, ct);
+        var done = phases.Count == BaselinePhases.Order.Length && phases.All(p => p.EndedAt is not null);
+        return new BaselineStatus(phases, done);
+    }
+
+    private static async Task<List<BaselinePhaseRow>> ReadBaselinePhasesAsync(NpgsqlConnection conn, string participantId, int sessionId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT b."Phase", b."StartedAt", b."EndedAt", b."TypedChars"
+            FROM "SessionBaselinePhase" b JOIN "Participant" p ON p."Guid" = b."ParticipantGuid"
+            WHERE p."ParticipantId" = @pid AND b."SessionId" = @sid
+            ORDER BY b."StartedAt"
+            """, conn);
+        cmd.Parameters.AddWithValue("pid", participantId);
+        cmd.Parameters.AddWithValue("sid", sessionId);
+        var list = new List<BaselinePhaseRow>();
+        await using var r = await cmd.ExecuteReaderAsync(ct);
+        while (await r.ReadAsync(ct))
+            list.Add(new BaselinePhaseRow(r.GetString(0), r.GetDateTime(1), await r.IsDBNullAsync(2, ct) ? null : r.GetDateTime(2), await r.IsDBNullAsync(3, ct) ? null : r.GetInt32(3)));
+        return list;
+    }
+
+    /// <inheritdoc />
+    public async Task<BaselineStartResult> StartBaselinePhaseAsync(string participantId, int sessionId, string phase, CancellationToken ct)
+    {
+        await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+        var existing = await ReadBaselinePhasesAsync(conn, participantId, sessionId, ct);
+        var index = Array.IndexOf(BaselinePhases.Order, phase);
+        if (index < 0) return new BaselineStartResult("OUT_OF_ORDER", false);
+
+        // Every earlier phase must have ended; this phase must not have ended already (a running one may be restarted after a reload).
+        for (var i = 0; i < index; i++)
+            if (existing.FirstOrDefault(p => p.Phase == BaselinePhases.Order[i])?.EndedAt is null)
+                return new BaselineStartResult("OUT_OF_ORDER", false);
+        if (existing.FirstOrDefault(p => p.Phase == phase)?.EndedAt is not null)
+            return new BaselineStartResult("ALREADY_DONE", false);
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            INSERT INTO "SessionBaselinePhase" ("ParticipantId", "SessionId", "Phase", "StartedAt")
+            VALUES (@pid, @sid, @phase, NOW())
+            ON CONFLICT ("ParticipantGuid", "SessionId", "Phase") DO UPDATE SET "StartedAt" = NOW(), "EndedAt" = NULL
+            WHERE "SessionBaselinePhase"."EndedAt" IS NULL;
+            UPDATE "ParticipantSession" SET "BaselineStartedAt" = COALESCE("BaselineStartedAt", NOW())
+            WHERE "ParticipantGuid" = (SELECT "Guid" FROM "Participant" WHERE "ParticipantId" = @pid) AND "SessionId" = @sid
+            """, conn);
+        cmd.Parameters.AddWithValue("pid", participantId);
+        cmd.Parameters.AddWithValue("sid", sessionId);
+        cmd.Parameters.AddWithValue("phase", phase);
+        await cmd.ExecuteNonQueryAsync(ct);
+        // The EEG recording is started with the very first phase of the session (a reload of that phase must not start a second file).
+        return new BaselineStartResult(null, existing.Count == 0);
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> EndBaselinePhaseAsync(string participantId, int sessionId, string phase, int? typedChars, CancellationToken ct)
+    {
+        await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+        var existing = await ReadBaselinePhasesAsync(conn, participantId, sessionId, ct);
+        var row = existing.FirstOrDefault(p => p.Phase == phase);
+        if (row is null || row.EndedAt is not null) return "NOT_STARTED";
+        if ((DateTime.UtcNow - row.StartedAt.ToUniversalTime()).TotalSeconds < BaselinePhases.MinSecondsToEnd) return "TOO_EARLY";
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE "SessionBaselinePhase" SET "EndedAt" = NOW(), "TypedChars" = @typed
+            WHERE "ParticipantGuid" = (SELECT "Guid" FROM "Participant" WHERE "ParticipantId" = @pid)
+              AND "SessionId" = @sid AND "Phase" = @phase AND "EndedAt" IS NULL
+            """, conn);
+        cmd.Parameters.AddWithValue("pid", participantId);
+        cmd.Parameters.AddWithValue("sid", sessionId);
+        cmd.Parameters.AddWithValue("phase", phase);
+        cmd.Parameters.AddWithValue("typed", (object?)typedChars ?? DBNull.Value);
+        await cmd.ExecuteNonQueryAsync(ct);
+        return null;
+    }
+
+    /// <inheritdoc />
+    public async Task<string?> CompleteBaselineAsync(string participantId, int sessionId, CancellationToken ct)
+    {
+        await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+        var existing = await ReadBaselinePhasesAsync(conn, participantId, sessionId, ct);
+        var complete = BaselinePhases.Order.All(ph => existing.FirstOrDefault(p => p.Phase == ph)?.EndedAt is not null);
+        if (!complete) return "INCOMPLETE";
+
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE "ParticipantSession" SET "BaselineDoneAt" = COALESCE("BaselineDoneAt", NOW())
+            WHERE "ParticipantGuid" = (SELECT "Guid" FROM "Participant" WHERE "ParticipantId" = @pid) AND "SessionId" = @sid
+            """, conn);
+        cmd.Parameters.AddWithValue("pid", participantId);
+        cmd.Parameters.AddWithValue("sid", sessionId);
+        await cmd.ExecuteNonQueryAsync(ct);
+        return null;
+    }
+
+    /// <inheritdoc />
+    public async Task MarkReviewOpenedAsync(string participantId, int sessionId, CancellationToken ct)
+    {
+        try
+        {
+            await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+            await using var cmd = new NpgsqlCommand(
+                """
+                UPDATE "ParticipantSession"
+                SET "ReviewStartedAt" = NOW(), "ReviewFirstStartedAt" = COALESCE("ReviewFirstStartedAt", NOW()), "ReviewAttempts" = "ReviewAttempts" + 1
+                WHERE "ParticipantGuid" = (SELECT "Guid" FROM "Participant" WHERE "ParticipantId" = @pid)
+                  AND "SessionId" = @sid AND "ReviewMode" IS NOT NULL AND "IsFinished" = FALSE
+                """, conn);
+            cmd.Parameters.AddWithValue("pid", participantId);
+            cmd.Parameters.AddWithValue("sid", sessionId);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to mark review opened for {ParticipantId}, session {SessionId}", participantId, sessionId);
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<ReviewQueueProgress?> CompleteQueueReviewAsync(string participantId, int sessionId, CancellationToken ct)
+    {
+        try
+        {
+            await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+            await using var cmd = new NpgsqlCommand(
+                """
+                WITH finished AS (
+                    UPDATE "ParticipantSession" SET "IsFinished" = TRUE, "FinishedAt" = COALESCE("FinishedAt", NOW())
+                    WHERE "ParticipantGuid" = (SELECT "Guid" FROM "Participant" WHERE "ParticipantId" = @pid)
+                      AND "SessionId" = @sid AND "ReviewMode" IS NOT NULL
+                    RETURNING "ParticipantGuid")
+                SELECT f."ParticipantGuid",
+                       (SELECT COUNT(*)::int FROM "ParticipantSession" q WHERE q."ParticipantGuid" = f."ParticipantGuid" AND q."ReviewMode" IS NOT NULL),
+                       -- the UPDATE above is not visible to this sub-select (same statement), so the row just finished is counted explicitly
+                       (SELECT COUNT(*)::int FROM "ParticipantSession" q WHERE q."ParticipantGuid" = f."ParticipantGuid" AND q."ReviewMode" IS NOT NULL AND (q."IsFinished" OR q."SessionId" = @sid))
+                FROM finished f
+                """, conn);
+            cmd.Parameters.AddWithValue("pid", participantId);
+            cmd.Parameters.AddWithValue("sid", sessionId);
+            await using var r = await cmd.ExecuteReaderAsync(ct);
+            if (!await r.ReadAsync(ct)) return null;
+            // The query selects (guid, total, done); the record is (guid, done, total).
+            return new ReviewQueueProgress(r.GetGuid(0), r.GetInt32(2), r.GetInt32(1));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to complete the queue review for {ParticipantId}, session {SessionId}", participantId, sessionId);
+            return null;
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task MarkLabSessionStartedAsync(string participantId, int sessionId, CancellationToken ct)
+    {
+        try
+        {
+            await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+            await using var cmd = new NpgsqlCommand(
+                """
+                UPDATE "ParticipantSession" SET "BaselineStartedAt" = COALESCE("BaselineStartedAt", NOW())
+                WHERE "ParticipantGuid" = (SELECT "Guid" FROM "Participant" WHERE "ParticipantId" = @pid) AND "SessionId" = @sid
+                """, conn);
+            cmd.Parameters.AddWithValue("pid", participantId);
+            cmd.Parameters.AddWithValue("sid", sessionId);
+            await cmd.ExecuteNonQueryAsync(ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to mark lab session started for {ParticipantId}, session {SessionId}", participantId, sessionId);
+        }
     }
 
     /// <summary>
@@ -342,20 +603,24 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         int sessionId,
         string role,
         string content,
-        CancellationToken ct)
+        CancellationToken ct,
+        ChatMessageMeta? meta = null)
     {
         try
         {
             await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
             await using var cmd = new NpgsqlCommand(
                 """
-                INSERT INTO "ChatMessage" ("ParticipantId", "SessionId", "Role", "Content")
-                VALUES (@pid, @sid, @role, @content)
+                INSERT INTO "ChatMessage" ("ParticipantId", "SessionId", "Role", "Content", "Model", "PromptVersion", "LatencyMs")
+                VALUES (@pid, @sid, @role, @content, @model, @prompt, @latency)
                 """, conn);
             cmd.Parameters.AddWithValue("pid", participantId);
             cmd.Parameters.AddWithValue("sid", sessionId);
             cmd.Parameters.AddWithValue("role", role);
             cmd.Parameters.AddWithValue("content", content);
+            cmd.Parameters.AddWithValue("model", (object?)meta?.Model ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("prompt", (object?)meta?.PromptVersion ?? DBNull.Value);
+            cmd.Parameters.AddWithValue("latency", (object?)meta?.LatencyMs ?? DBNull.Value);
             await cmd.ExecuteNonQueryAsync(ct);
         }
         catch (Exception ex)

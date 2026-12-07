@@ -1,0 +1,9 @@
+{
+  "number": 13,
+  "title": "Validacija iznosa i učesnika transakcije.",
+  "body": "**_Kontekst i problem:_** API trenutno prihvata transakcije sa iznosom nula ili negativnim iznosom, kao i uplatu sa naloga na isti nalog. Takvi zahtevi prolaze celu obradu (zaključavanje novčanika, kreiranje tokena, upis u pool) iako nemaju smisla.\n\n**_Opis promena:_** Na polje `Amount` u oba DTO-a (`PaymentTransactionCreateDto`, `DepositOrWithdrawTransactionCreateDto`) dodata je `Range` validacija (minimum 0.01). U endpoint `payment` dodata je provera da pošiljalac i primalac nisu isti nalog.\n\n**_Tehnički detalji:_** Zahvaljujući `[ApiController]` atributu, nevalidan model automatski vraća `400 Bad Request` pre ulaska u akciju kontrolera, tj. pre bilo kakvog poziva ka drugim servisima. Provera pošiljaoca i primaoca vrši se odmah po proveri tipa transakcije. Identifikatori naloga su ograničeni na 128 karaktera (`MaxLength`).\n\n**_Validacija_**: Projekat se uspešno kompajlira.\n\n**_Benefiti_**: Neispravni zahtevi se odbacuju na samom početku, bez nepotrebnog opterećenja drugih servisa.\n\n**_Fleksibilnost_**: Dodatna pravila (npr. gornja granica iznosa) mogu se dodati istim mehanizmom.\n",
+  "head": "f/task013",
+  "headSha": "3c4848efa2c78cf174ce5649c20afa45cedd3b67",
+  "base": "master",
+  "savedAt": "2026-12-01T20:33:36.575Z"
+}

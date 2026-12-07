@@ -1,0 +1,13 @@
+import { createRequire } from 'node:module';
+import { psql, sleep } from './dry-run-helpers.mjs';
+const { chromium } = createRequire('C:/Users/Andrej/Documents/Nasa-TLX-FullImplementation-AndrejKatin/package.json')('playwright');
+const tok = psql(`SELECT "Token" FROM "SurveyAccessToken" WHERE "SurveyType"='CODE_REVIEW' AND "ParticipantId"='demo01'`);
+const b = await chromium.launch(); const page = await b.newPage({ viewport: { width: 1200, height: 800 } });
+await page.goto('http://localhost:4202/?link=' + tok);
+await page.waitForSelector('[data-testid=baseline]', { timeout: 20000 });
+await sleep(1500);
+const msg = await page.locator('[data-testid=baseline-eeg-missing]').innerText().catch(() => null);
+const disabled = await page.locator('[data-testid=baseline-begin]').isDisabled();
+console.log('message:', msg, '| button disabled:', disabled);
+await page.screenshot({ path: 'C:/Users/Andrej/AppData/Local/Temp/claude/6c1ebbe9342ac194/4a54bbef-d41d-46df-90ae-1f8ab90d5834/scratchpad/eeg-block.png' });
+await b.close();

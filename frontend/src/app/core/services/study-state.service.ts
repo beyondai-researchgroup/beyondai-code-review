@@ -9,6 +9,8 @@ export interface StudyState {
   /** Per-app participant timer (2026-09-11), from /api/study/start-review's own response —
    *  null when disabled. Applies to the review session that was just started. */
   timerMinutes: number | null;
+  /** At zero the timer turns red and keeps counting into the minus instead of submitting the decision. */
+  timerContinues?: boolean;
   /** Whether this is a fixed, repeatable-use test participant (Participant.IsTestParticipant) —
    *  drives the NASA-TLX handoff shape (legacy query params vs an opaque token) and whether
    *  `linkToken` below is meaningful at all. */
@@ -17,6 +19,10 @@ export interface StudyState {
    *  use the bare-id form). Re-sent on start-review as defense in depth, and used to build the
    *  "come back to your own link" fallback if the NASA-TLX handoff token mint ever fails. */
   linkToken: string | null;
+  /** A session of a laboratory protocol research (the Intro of such a research has no post-session questionnaire). */
+  labSession?: boolean;
+  /** A reference-review queue review: no NASA-TLX follows, the decision ends it and the participant goes back to their link for the next PR. */
+  queue?: boolean;
 }
 
 const STORAGE_KEY = 'study-state';

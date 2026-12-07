@@ -17,4 +17,6 @@ export interface ReviewDecision extends SubmitDecisionRequest {
   /** Opaque NASA-TLX handoff token — set for a real (non-test) participant, null for a test
    *  participant (who has no personal link and uses the legacy query-param handoff instead). */
   handoffToken?: string | null;
+  /** Reference-review queue: how far the queue has come after this decision (absent for every other participant). */
+  queue?: { done: number; total: number } | null;
 }

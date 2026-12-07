@@ -17,3 +17,9 @@ frontend/.angular/
 # OS
 .DS_Store
 Thumbs.db
+
+# Working output under docs (recording tools, spike builds)
+docs/**/node_modules/
+docs/**/obj/
+docs/**/bin/
+docs/tutorial/tools/layout-work/

@@ -46,6 +46,10 @@ namespace CodeReviewAI.Api.Services;
 /// session" result, never on the error/blocked paths (nothing to time until a session actually
 /// starts).
 /// </param>
+/// <param name="TimerContinues">
+/// <c>Research.TimerCodeReviewContinues</c>: at zero the timer does not stop the participant (it turns red and counts into the minus, nothing is
+/// submitted). False keeps the old behaviour (the entered decision is saved automatically).
+/// </param>
 /// <param name="IsTestParticipant">
 /// <c>Participant.IsTestParticipant</c> — a fixed, repeatable-use participant that can log in via
 /// the bare-id form instead of a personal link, bypasses consent/progression, and never has
@@ -64,6 +68,10 @@ namespace CodeReviewAI.Api.Services;
 /// researcher" message.
 /// </param>
 // ShowBranding: Research.ShowBeyondAiBranding — false hides the BeyondAI logo / name from this research's participants (the frontend reads it from the login answer).
+// Laboratory design (a PROTOCOL research whose Code Review step has labMode): WaitingForResearcher = the next session has not been opened by the
+// researcher yet (UnlockAt = when it may be opened, if that is later than now); LabSession = the returned session is an opened laboratory session;
+// LabBaselineEnabled = the research records the guided baseline; BaselinePending = this session's baseline is not finished yet;
+// ReviewPending = the baseline is done (or not needed) but the researcher has not yet let the participant start the review.
 public record StudyLoginState(
     bool ParticipantExists,
     int? SessionId,
@@ -76,7 +84,25 @@ public record StudyLoginState(
     int? TimerMinutes = null,
     bool IsTestParticipant = false,
     bool BaselineRequired = false,
-    bool ShowBranding = true);
+    bool ShowBranding = true,
+    bool WaitingForResearcher = false,
+    DateTime? UnlockAt = null,
+    bool LabSession = false,
+    bool LabBaselineEnabled = false,
+    bool BaselinePending = false,
+    bool ReviewPending = false,
+    ReviewQueueInfo? Queue = null,
+    bool TimerContinues = false);
+
+/// <summary>
+/// Reference-review queue (one participant reviews several PRs one after another, each started by themselves): the next PR to review.
+/// <c>Mode</c> is AI, REPORT or HYBRID ("AI mode"); <c>Index</c> is 1-based, <c>Done</c> counts the finished ones, and <c>Interrupted</c> is true when
+/// this PR was already opened once and not finished (the browser was closed), so the participant continues it.
+/// </summary>
+public record ReviewQueueInfo(string Mode, int Index, int Total, int Done, bool Interrupted);
+
+/// <summary>Progress of a participant's reference-review queue after one review was finished.</summary>
+public record ReviewQueueProgress(Guid ParticipantGuid, int Done, int Total);
 
 /// <summary>
 /// Resolved demo-PR configuration for a participant's research (from the
@@ -162,7 +188,8 @@ public interface IStudyService
         int sessionId,
         string role,
         string content,
-        CancellationToken ct);
+        CancellationToken ct,
+        ChatMessageMeta? meta = null);
 
     /// <summary>
     /// Records one expand/collapse event for a Hybrid-mode documentation accordion section.
@@ -177,6 +204,39 @@ public interface IStudyService
         HybridSectionAction action,
         int? durationSeconds,
         CancellationToken ct);
+
+    /// <summary>The baseline phases recorded so far for a participant's session (see <see cref="BaselinePhases"/>).</summary>
+    Task<BaselineStatus> GetBaselineStatusAsync(string participantId, int sessionId, CancellationToken ct);
+
+    /// <summary>
+    /// Starts one baseline phase. Phases run in order (every earlier phase must have ended); starting the phase that is already running
+    /// again (a reload) restarts it. Returns an error code (<c>OUT_OF_ORDER</c>, <c>ALREADY_DONE</c>) or whether this is the very first start.
+    /// </summary>
+    Task<BaselineStartResult> StartBaselinePhaseAsync(string participantId, int sessionId, string phase, CancellationToken ct);
+
+    /// <summary>Ends a running baseline phase. Error codes: <c>NOT_STARTED</c>, <c>TOO_EARLY</c>. Returns null on success.</summary>
+    Task<string?> EndBaselinePhaseAsync(string participantId, int sessionId, string phase, int? typedChars, CancellationToken ct);
+
+    /// <summary>Marks the session's baseline finished once all five phases ended. Error code <c>INCOMPLETE</c> otherwise.</summary>
+    Task<string?> CompleteBaselineAsync(string participantId, int sessionId, CancellationToken ct);
+
+    /// <summary>
+    /// Marks that a laboratory session has really started (sets <c>BaselineStartedAt</c> if it is empty), so the researcher can no longer
+    /// take the opened session back. Best-effort: failures are logged and never thrown.
+    /// </summary>
+    Task MarkLabSessionStartedAsync(string participantId, int sessionId, CancellationToken ct);
+
+    /// <summary>
+    /// Reference-review queue: the PR of this session has just been shown to the participant. Stores the moment (first and latest) and counts the
+    /// attempt, so the time to the decision can be measured. Only rows with a <c>ReviewMode</c> are touched. Best-effort: failures are logged, never thrown.
+    /// </summary>
+    Task MarkReviewOpenedAsync(string participantId, int sessionId, CancellationToken ct);
+
+    /// <summary>
+    /// Reference-review queue: the decision was submitted, so the review counts as finished (in the ordinary flow NASA-TLX does that at the very end,
+    /// and a queue has no NASA-TLX). Returns the queue's progress, or null when the session is not a queue review (nothing is changed then).
+    /// </summary>
+    Task<ReviewQueueProgress?> CompleteQueueReviewAsync(string participantId, int sessionId, CancellationToken ct);
 
     /// <summary>
     /// Reads the session's finished activity-log CSV off disk and stores it in the shared study

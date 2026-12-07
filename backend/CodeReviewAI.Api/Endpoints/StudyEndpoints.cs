@@ -29,7 +29,7 @@ public record StartReviewRequest(string ParticipantId, ReviewMode ReviewMode, st
 /// (<c>Study:Pr:*</c> + <c>GitHub:PersonalAccessToken</c>), so no GitHub data is
 /// ever entered by, or exposed to, the participant.
 /// </summary>
-internal static class StudyEndpoints
+internal static partial class StudyEndpoints
 {
     /// <summary>Adds all study endpoints to the application.</summary>
     internal static WebApplication MapStudyEndpoints(this WebApplication app)
@@ -39,6 +39,7 @@ internal static class StudyEndpoints
         group.MapPost("/login", Login);
         group.MapPost("/link-login", LinkLogin);
         group.MapPost("/start-review", StartReview);
+        MapBaselineRoutes(group);
 
         return app;
     }
@@ -130,15 +131,32 @@ internal static class StudyEndpoints
         if (state.BaselineRequired)
             return Results.Ok(new { allFinished = false, baselineRequired = true, showBranding = state.ShowBranding });
 
+        // Laboratory design: the researcher opens each session from the Admin Dashboard. Until then the participant sees a
+        // "wait for the researcher" message (unlockAt = when the minimum gap after the previous session ends, if still ahead).
+        if (state.WaitingForResearcher)
+            return Results.Ok(new
+            {
+                allFinished = false,
+                waitingForResearcher = true,
+                unlockAt = state.UnlockAt is { } u && u > DateTime.UtcNow ? (DateTime?)u : null,
+                language = state.Language,
+                showBranding = state.ShowBranding
+            });
+
         if (state.AllFinished)
             return Results.Ok(new { allFinished = true, showBranding = state.ShowBranding });
 
         // Intro (session 1) is the first login of the study — (re)start EEG recording.
         // Any later login (returning for session 2/3) just resumes after the between-session pause.
-        if (state.SessionId == 1)
-            await eeg.StartAsync(participantId, ct);
-        else
-            await eeg.ResumeAsync(ct);
+        // A laboratory session never touches the recorder here: its recording is started by the guided baseline (or by the review start
+        // when the research has no baseline), into a file of its own.
+        if (!state.LabSession && state.Queue is null)
+        {
+            if (state.SessionId == 1)
+                await eeg.StartAsync(participantId, ct);
+            else
+                await eeg.ResumeAsync(ct);
+        }
 
         return Results.Ok(new
         {
@@ -155,7 +173,15 @@ internal static class StudyEndpoints
             // starts the countdown once the review itself opens (see StartReview's own response
             // below), not on this mode-choice screen; returned here too just for shape parity.
             timerMinutes = state.TimerMinutes,
+            timerContinues = state.TimerContinues,
             isTestParticipant = state.IsTestParticipant,
+            // Laboratory design: the guided baseline (5 phases) has to be recorded before the review can start.
+            baselinePending = state.BaselinePending,
+            // Laboratory design: the baseline is done but the researcher has not let the participant start the review yet.
+            reviewPending = state.ReviewPending,
+            labSession = state.LabSession,
+            // Reference-review queue: the next PR (mode, position, progress); null for every other participant.
+            queue = state.Queue is { } q ? new { mode = q.Mode, index = q.Index, total = q.Total, done = q.Done, interrupted = q.Interrupted } : null,
             // false = the researcher hides the BeyondAI logo / name from participants of this research.
             showBranding = state.ShowBranding
         });
@@ -194,7 +220,13 @@ internal static class StudyEndpoints
         if (state.ConsentRequired)
             return Results.BadRequest(new { error = "Consent required.", detail = "This participant hasn't completed the informed-consent step yet." });
         if (state.BaselineRequired)
-            return Results.BadRequest(new { error = "Baseline required.", detail = "The researcher hasn't marked the baseline measurement done for this participant yet." });
+            return Results.BadRequest(new { error = "Instrument setup required.", detail = "The researcher hasn't finished the instrument setup for this participant yet." });
+        if (state.WaitingForResearcher)
+            return Results.Conflict(new { error = "WAITING_FOR_RESEARCHER", detail = "The researcher has not opened this session yet." });
+        if (state.BaselinePending)
+            return Results.BadRequest(new { error = "BASELINE_REQUIRED", detail = "The instrument setup of this session is not finished yet." });
+        if (state.ReviewPending)
+            return Results.Conflict(new { error = "REVIEW_NOT_RELEASED", detail = "The researcher has not let the participant start the review yet." });
         if (state.AllFinished)
             return Results.BadRequest(new { error = "All sessions finished.", detail = "This participant has no remaining sessions." });
 
@@ -251,22 +283,37 @@ internal static class StudyEndpoints
             session.GitHubToken = token;
             session.Owner = owner;
             session.Repo = repo;
-            session.Mode = body.ReviewMode;
+            session.PrNumber = prNumber;
+            // A queue review has its mode fixed in the database (the participant's client cannot pick another one).
+            var reviewMode = state.Queue is { } queueRow
+                ? queueRow.Mode switch { "REPORT" => ReviewMode.Report, "HYBRID" => ReviewMode.Hybrid, _ => ReviewMode.Ai }
+                : body.ReviewMode;
+            session.Mode = reviewMode;
             session.ParticipantId = participantId;
             session.StudySessionId = state.SessionId!.Value;
             session.IsTestParticipant = state.IsTestParticipant;
-            session.ActivityLogFilePath = activityLog.CreateLog(session.Id, participantId, state.SessionId!.Value, body.ReviewMode);
+            session.ActivityLogFilePath = activityLog.CreateLog(session.Id, participantId, state.SessionId!.Value, reviewMode);
             session.LastActivityAt = DateTime.UtcNow;
             await sessions.UpdateSessionAsync(session);
 
-            var startMarker = body.ReviewMode switch
+            var startMarker = reviewMode switch
             {
                 ReviewMode.Ai => "AI_START",
                 ReviewMode.Report => "REPORT_START",
                 ReviewMode.Hybrid => "HYBRID_START",
                 _ => "AI_START"
             };
-            await eeg.MarkerAsync(startMarker, ct);
+            // Laboratory session without a guided baseline: this is where the session's own EEG file starts (with a baseline it started
+            // with the first baseline phase). Either way the session now counts as started, so the researcher can't take it back.
+            // The Intro tutorial of a laboratory research (session 1, before any instrument setup) is never recorded.
+            var labIntro = state.LabSession && state.SessionId == 1;
+            if (state.LabSession && !labIntro)
+            {
+                if (!state.LabBaselineEnabled)
+                    await eeg.StartSessionAsync(participantId, state.SessionId!.Value, ct);
+                await study.MarkLabSessionStartedAsync(participantId, state.SessionId!.Value, ct);
+            }
+            if (!labIntro && state.Queue is null) await eeg.MarkerAsync(startMarker, ct);
 
             return Results.Ok(new
             {
@@ -274,7 +321,8 @@ internal static class StudyEndpoints
                 summary = ReviewSessionEndpoints.ToPrSummary(prContext, shortSummary),
                 // Per-app participant timer (2026-09-11) — the actual countdown starts once this
                 // review session is open, so this is the response the frontend reads it from.
-                timerMinutes = state.TimerMinutes
+                timerMinutes = state.TimerMinutes,
+                timerContinues = state.TimerContinues
             });
         }
         catch (GitHubIntegrationException ex)

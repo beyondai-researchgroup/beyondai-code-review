@@ -1,0 +1,42 @@
+// Checks the demographic questionnaire preview and the NASA-TLX section of the protocol research's Configuration page.
+import { createRequire } from 'node:module';
+import { token } from './dry-run-helpers.mjs';
+const { chromium } = createRequire('C:/Users/Andrej/Documents/Nasa-TLX-FullImplementation-AndrejKatin/package.json')('playwright');
+const rid = process.argv[2] ?? '343';
+const out = process.argv[3];
+const browser = await chromium.launch();
+const page = await (await browser.newContext({ viewport: { width: 1400, height: 950 } })).newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); });
+const researcher = { id: 1, email: 'katin.andrej96@gmail.com', firstName: 'Andrej', lastName: 'Katin', isSuperAdmin: true, researchIds: [], researches: [], researchRoles: {} };
+await page.addInitScript(([t, r, id]) => { localStorage.setItem('admin-token', t); localStorage.setItem('admin-researcher', JSON.stringify(r)); sessionStorage.setItem('admin-selected-research', String(id)); }, [token, researcher, rid]);
+let ok = 0, bad = 0;
+const check = (n, c, x = '') => { c ? ok++ : bad++; console.log(c ? 'PASS' : 'FAIL', n, x); };
+
+await page.goto('http://localhost:4302/demographic-questions');
+await page.waitForSelector('[data-testid="demographic-preview"]');
+await page.click('[data-testid="demographic-preview"]');
+await page.waitForSelector('[data-testid="demographic-preview-modal"]');
+const nQ = await page.locator('.pv-card').count();
+check('preview shows the questions', nQ === 12, String(nQ));
+const optBtn = page.locator('.pv-card').first().locator('.pv-btn').first();
+await optBtn.click();
+check('picked option highlighted', (await optBtn.getAttribute('class')).includes('pv-btn--on'));
+await page.screenshot({ path: out + '/demographic-preview-sr.png' });
+await page.getByRole('button', { name: 'EN', exact: true }).click();
+check('English title', (await page.locator('.pv-title').innerText()) === 'Demographic questionnaire');
+await page.screenshot({ path: out + '/demographic-preview-en.png' });
+await page.getByRole('button', { name: /Close|Zatvori/ }).click();
+check('closes', (await page.locator('[data-testid="demographic-preview-modal"]').count()) === 0);
+
+await page.goto('http://localhost:4302/configuration');
+await page.waitForSelector('[data-testid="tlx-protocol-heading"]');
+check('TLX section on Configuration (protocol)', true);
+const toggles = await page.locator('[data-testid="tlx-protocol-heading"] ~ .field-group .toggle-label').allInnerTexts();
+check('two TLX switches', toggles.length >= 2, toggles.join(' | '));
+await page.screenshot({ path: out + '/configuration-tlx.png', fullPage: true });
+check('no console errors', errors.length === 0, errors.join(' | '));
+console.log(`${ok} passed, ${bad} failed`);
+await browser.close();
+process.exit(bad ? 1 : 0);

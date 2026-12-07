@@ -1,0 +1,92 @@
+<section class="baseline" data-testid="baseline" [attr.data-stage]="stage()" [attr.data-phase]="phase()">
+  <!-- Eyes open / eyes closed: the screen stays empty (only the BeyondAI layout around it), nothing to look at or read. -->
+  @if (!((stage() === 'running' || stage() === 'finishing') && (phase() === 'EYES_OPEN' || phase() === 'EYES_CLOSED'))) {
+    <h1 class="baseline-title">{{ copy().title }}</h1>
+  }
+
+  @switch (stage()) {
+    @case ('loading') {
+      <p class="baseline-text" role="status">{{ copy().loading }}</p>
+    }
+
+    @case ('error') {
+      <p class="baseline-error" role="alert">{{ copy().error }}</p>
+      <button type="button" class="baseline-btn" (click)="load()">{{ copy().retry }}</button>
+    }
+
+    @case ('intro') {
+      <p class="baseline-text">{{ introText() }}</p>
+      <p class="baseline-note">{{ copy().introNote }}</p>
+      <ol class="baseline-list">
+        @for (p of order(); track p) {
+          <li>{{ copy().phases[p].title }}</li>
+        }
+      </ol>
+      @if (eegMissing()) {
+        <p class="baseline-error" role="alert" data-testid="baseline-eeg-missing">{{ copy().eegMissing }}</p>
+      }
+      <button type="button" class="baseline-btn" data-testid="baseline-begin" [disabled]="busy() || eegMissing()" (click)="begin()">{{ copy().begin }}</button>
+    }
+
+    @case ('done') {
+      <h2 class="baseline-subtitle">{{ copy().doneTitle }}</h2>
+      <p class="baseline-text">{{ copy().doneText }}</p>
+      <button type="button" class="baseline-btn" data-testid="baseline-continue" (click)="proceed()">{{ copy().continue }}</button>
+    }
+
+    @default {
+      @if (stage() === 'ready') {
+        <ol class="baseline-dots" aria-hidden="true">
+          @for (d of dots(); track d.phase) {
+            <li class="dot" [class]="'dot dot--' + d.state"></li>
+          }
+        </ol>
+        <p class="baseline-step">{{ phaseLabel() }}</p>
+        <h2 class="baseline-subtitle">{{ phaseCopy().title }}</h2>
+        <p class="baseline-text">{{ phaseCopy().instruction }}</p>
+        @if (eegMissing()) {
+          <p class="baseline-error" role="alert" data-testid="baseline-eeg-missing">{{ copy().eegMissing }}</p>
+        }
+        <button type="button" class="baseline-btn" data-testid="baseline-start" [disabled]="busy() || eegMissing()" (click)="begin()">
+          {{ index() === 0 ? copy().start : copy().next }}
+        </button>
+      }
+
+      @if (stage() === 'running' || stage() === 'finishing') {
+        <!-- Eyes open / eyes closed: nothing on the screen but the title. Only the pause shows a countdown. -->
+        <div class="baseline-stage">
+          @switch (phase()) {
+            @case ('REST') {
+              <h2 class="baseline-subtitle" data-testid="baseline-rest-title">{{ phaseCopy().title }}</h2>
+              <svg class="ring" viewBox="0 0 120 120" aria-hidden="true">
+                <circle class="ring-track" cx="60" cy="60" r="54" />
+                <circle class="ring-bar" cx="60" cy="60" r="54" [attr.stroke-dasharray]="339.292" [attr.stroke-dashoffset]="ringOffset()" />
+              </svg>
+              <p class="seconds" data-testid="baseline-seconds" role="timer">{{ secondsLabel() }}</p>
+            }
+            @case ('READING') {
+              <p class="passage-label">{{ copy().readingLabel }}</p>
+              <p class="passage" data-testid="baseline-reading">{{ copy().readingText }}</p>
+            }
+            @case ('TYPING') {
+              <p class="passage-label">{{ copy().typingLabel }}</p>
+              <p class="passage" data-testid="baseline-typing-source">{{ copy().typingText }}</p>
+              <textarea
+                class="typing-field"
+                data-testid="baseline-typing"
+                rows="5"
+                autocomplete="off"
+                autocapitalize="off"
+                spellcheck="false"
+                [placeholder]="copy().typingPlaceholder"
+                [ngModel]="typed()"
+                (ngModelChange)="typed.set($event)"
+                [disabled]="stage() === 'finishing'"
+              ></textarea>
+            }
+          }
+        </div>
+      }
+    }
+  }
+</section>

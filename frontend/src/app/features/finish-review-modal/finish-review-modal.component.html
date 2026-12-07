@@ -23,7 +23,7 @@
           class="modal-textarea"
           [placeholder]="t().finishModalCommentPlaceholder"
           [value]="comment()"
-          (input)="comment.set($any($event.target).value)"
+          (input)="comment.set($any($event.target).value); commentChange.emit(comment())"
           [disabled]="submitting()"
           [attr.maxlength]="maxCommentLength"
           rows="6"

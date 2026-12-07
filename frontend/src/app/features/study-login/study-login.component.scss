@@ -287,3 +287,26 @@
 @keyframes spin {
   to { transform: rotate(360deg); }
 }
+
+/* Reference-review queue: which PR is next and how far the participant has come. */
+.queue-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: stretch;
+}
+.queue-title { margin: 0; font-size: 13px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--text-secondary); }
+.queue-text { margin: 0; font-size: 14px; line-height: 1.6; color: var(--text-secondary); }
+.queue-progress { margin: 0; font-size: 22px; font-weight: 700; color: var(--text-primary); }
+.queue-dots { display: flex; flex-wrap: wrap; gap: 6px; }
+.queue-dot {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid var(--border-strong, #888);
+  background: transparent;
+  /* finished PR: filled green */
+  &--done { background: var(--accent); border-color: var(--accent); }
+  /* the PR that is next: green ring */
+  &--now { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+}

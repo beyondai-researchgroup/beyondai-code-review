@@ -1,0 +1,23 @@
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+import { token } from './dry-run-helpers.mjs';
+const { chromium } = createRequire('C:/Users/Andrej/Documents/Nasa-TLX-FullImplementation-AndrejKatin/package.json')('playwright');
+const [rid, out] = process.argv.slice(2);
+fs.mkdirSync(out, { recursive: true });
+const b = await chromium.launch(); const ctx = await b.newContext({ viewport: { width: 1500, height: 900 } }); const page = await ctx.newPage();
+const errors = []; page.on('pageerror', (e) => errors.push(e.message));
+const researcher = { id: 1, email: 'katin.andrej96@gmail.com', firstName: 'Andrej', lastName: 'Katin', isSuperAdmin: true, researchIds: [], researches: [], researchRoles: {} };
+await page.addInitScript(([t, r, id]) => { localStorage.setItem('admin-token', t); localStorage.setItem('admin-researcher', JSON.stringify(r)); sessionStorage.setItem('admin-selected-research', String(id)); }, [token, researcher, rid]);
+await page.goto('http://localhost:4302/lab-sessions'); await page.waitForTimeout(3500);
+await page.screenshot({ path: `${out}/lab-sessions.png`, fullPage: true });
+await page.goto('http://localhost:4302/protocol-participants'); await page.waitForTimeout(3500);
+const sel = page.locator('app-select').nth(1); // group dropdown in the row (the filter selects come first)
+const count = await page.locator('app-select').count();
+await page.locator('app-select').first().locator('button').first().click();
+await page.waitForTimeout(500);
+const panel = page.locator('.app-select__panel').first();
+const box = await panel.boundingBox();
+console.log('selects:', count, 'panel box:', JSON.stringify(box), 'viewport h 900');
+await page.screenshot({ path: `${out}/dropdown-open.png` });
+console.log('errors', errors.slice(0, 3));
+await b.close();

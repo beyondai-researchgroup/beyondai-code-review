@@ -25,6 +25,9 @@ internal sealed class EegControlService : IEegControlService
     public Task StartAsync(string participantId, CancellationToken ct) =>
         SendAsync(HttpMethod.Post, "start", new { participantId }, ct);
 
+    public Task StartSessionAsync(string participantId, int sessionId, CancellationToken ct) =>
+        SendAsync(HttpMethod.Post, "start", new { participantId, sessionId }, ct);
+
     public Task ResumeAsync(CancellationToken ct) =>
         SendAsync(HttpMethod.Post, "resume", null, ct);
 

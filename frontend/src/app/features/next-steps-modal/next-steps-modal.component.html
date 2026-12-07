@@ -2,11 +2,19 @@
   <div class="modal-dialog" role="dialog" aria-modal="true" aria-labelledby="next-steps-title">
     <div class="modal-header">
       <span class="done-mark" aria-hidden="true">✓</span>
-      <h2 class="modal-title" id="next-steps-title">{{ t().nextStepsTitle }}</h2>
+      <h2 class="modal-title" id="next-steps-title">{{ queue() ? t().queueSavedTitle : t().nextStepsTitle }}</h2>
     </div>
 
+    @if (queue(); as q) {
+      <div class="modal-body" data-testid="queue-saved">
+        <p class="lead">{{ queueLead(q) }}</p>
+        <button type="button" class="continue-btn" [disabled]="!ready()" (click)="continued.emit()">
+          {{ q.done >= q.total ? t().queueFinish : t().queueNext }}
+        </button>
+      </div>
+    } @else {
     <div class="modal-body">
-      <p class="lead">{{ timedOut() ? t().nextStepsLeadTimedOut : t().nextStepsLead }}</p>
+      <p class="lead">{{ introOnly() ? t().nextStepsLeadIntro : (timedOut() ? t().nextStepsLeadTimedOut : t().nextStepsLead) }}</p>
 
       <p class="steps-heading">{{ t().nextStepsHeading }}</p>
       <ol class="steps">
@@ -14,17 +22,20 @@
           <span class="step-name">{{ t().nextStepsTlxName }}</span>
           <span class="step-desc">{{ t().nextStepsTlxDesc }}</span>
         </li>
-        <li>
-          <span class="step-name">{{ t().nextStepsSurveyName }}</span>
-          <span class="step-desc">{{ t().nextStepsSurveyDesc }}</span>
-        </li>
+        @if (!introOnly()) {
+          <li>
+            <span class="step-name">{{ t().nextStepsSurveyName }}</span>
+            <span class="step-desc">{{ t().nextStepsSurveyDesc }}</span>
+          </li>
+        }
       </ol>
 
-      <p class="duration">{{ t().nextStepsDuration }}</p>
+      <p class="duration">{{ introOnly() ? t().nextStepsDurationIntro : t().nextStepsDuration }}</p>
 
       <button type="button" class="continue-btn" [disabled]="!ready()" (click)="continued.emit()">
         {{ t().nextStepsContinue }}
       </button>
     </div>
+    }
   </div>
 </div>

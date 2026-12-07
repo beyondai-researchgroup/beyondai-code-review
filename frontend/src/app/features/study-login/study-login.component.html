@@ -1,3 +1,6 @@
+@if (baselinePending()) {
+  <app-baseline [participantId]="baselineParticipantId" [linkToken]="baselineLinkToken" (completed)="onBaselineCompleted()"></app-baseline>
+} @else {
 <div class="loader-card">
   <div class="loader-brand">
     @if (branding.visible()) {
@@ -27,7 +30,20 @@
     </div>
   }
 
-  @if (consentRequired()) {
+  @if (reviewPending()) {
+    <div class="consent-required-banner" role="status" data-testid="waiting-for-release">
+      <p class="consent-required-title">{{ t().studyReviewWaitingTitle }}</p>
+      <p class="consent-required-text">{{ t().studyReviewWaitingText }}</p>
+    </div>
+  } @else if (waitingForResearcher()) {
+    <div class="consent-required-banner" role="status" data-testid="waiting-for-researcher">
+      <p class="consent-required-title">{{ t().studyWaitingTitle }}</p>
+      <p class="consent-required-text">{{ t().studyWaitingText }}</p>
+      @if (unlockText(); as unlock) {
+        <p class="consent-required-text">{{ unlock }}</p>
+      }
+    </div>
+  } @else if (consentRequired()) {
     <div class="consent-required-banner" role="alert">
       <p class="consent-required-title">{{ t().studyConsentRequiredTitle }}</p>
       <p class="consent-required-text">{{ t().studyConsentRequiredText }}</p>
@@ -38,6 +54,29 @@
       <p class="consent-required-title">{{ t().studyBaselineRequiredTitle }}</p>
       <p class="consent-required-text">{{ t().studyBaselineRequiredText }}</p>
     </div>
+  } @else if (queueInfo()) {
+    <div class="queue-card" role="status" data-testid="queue-ready">
+      <p class="queue-title">{{ t().queueStartTitle }}</p>
+      <p class="queue-progress" data-testid="queue-progress">{{ queueProgressText() }}</p>
+      <div class="queue-dots" aria-hidden="true">
+        @for (n of queueDots(); track n) {
+          <span class="queue-dot" [class.queue-dot--done]="n <= queueInfo()!.done" [class.queue-dot--now]="n === queueInfo()!.index"></span>
+        }
+      </div>
+      <p class="queue-text">{{ queueRemainingText() }}</p>
+      <p class="queue-text">{{ t().queueNote }}</p>
+      @if (queueInfo()!.interrupted) {
+        <p class="queue-text" data-testid="queue-interrupted">{{ t().queueInterrupted }}</p>
+      }
+      <button type="button" class="submit-btn" data-testid="queue-start" [disabled]="loading()" (click)="startQueueReview()">
+        @if (loading()) {
+          <span class="spinner" aria-hidden="true"></span>
+          {{ t().loading }}
+        } @else {
+          {{ queueInfo()!.interrupted ? t().queueContinue : t().queueStart }}
+        }
+      </button>
+    </div>
   } @else if (resolvingLink()) {
     <div class="link-resolving" role="status">
       <span class="spinner" aria-hidden="true"></span>
@@ -47,6 +86,13 @@
     <div class="error-banner" role="alert">
       {{ t().studyLinkInvalid }}
     </div>
+  } @else if (linkMode()) {
+    @if (!errorMessage() && !allDone()) {
+      <div class="link-resolving" role="status" data-testid="link-loading">
+        <span class="spinner" aria-hidden="true"></span>
+        {{ t().loading }}
+      </div>
+    }
   } @else {
     <form (ngSubmit)="login()" novalidate>
       <div class="field">
@@ -74,3 +120,4 @@
     </form>
   }
 </div>
+}

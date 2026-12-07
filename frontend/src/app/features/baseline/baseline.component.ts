@@ -1,0 +1,247 @@
+import { Component, OnDestroy, OnInit, computed, inject, input, output, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { I18nService } from '../../core/services/i18n.service';
+import { BaselinePhaseName, BaselineStatusResponse, SessionService } from '../../core/services/session.service';
+
+/** How long each phase lasts and how often the countdown is redrawn. */
+const DEFAULT_PHASE_SECONDS = 60;
+const TICK_MS = 250;
+
+type Stage = 'loading' | 'intro' | 'ready' | 'running' | 'finishing' | 'done' | 'error';
+
+/**
+ * Guided baseline recorded before each laboratory review session (EEG): five phases of one minute in a fixed order (eyes closed, eyes
+ * open, a pause, silent reading, typing a text). The backend writes the phase markers into the EEG recording and checks the order and
+ * the length of every phase, so this component only guides the participant. A page reload resumes the running phase from the time the
+ * backend recorded for its start.
+ */
+@Component({
+  selector: 'app-baseline',
+  standalone: true,
+  imports: [FormsModule],
+  templateUrl: './baseline.component.html',
+  styleUrl: './baseline.component.scss'
+})
+export class BaselineComponent implements OnInit, OnDestroy {
+  /** Who the baseline is for, and the personal-link token they logged in with (null for a test participant). */
+  readonly participantId = input.required<string>();
+  readonly linkToken = input<string | null>(null);
+  /** Fired when the whole baseline is recorded and the participant presses "continue". */
+  readonly completed = output<void>();
+
+  private readonly sessions = inject(SessionService);
+  readonly i18n = inject(I18nService);
+  readonly t = this.i18n.t;
+
+  readonly stage = signal<Stage>('loading');
+  readonly order = signal<BaselinePhaseName[]>(['EYES_CLOSED', 'EYES_OPEN', 'REST', 'READING', 'TYPING']);
+  /** Index (in `order`) of the phase that is running or comes next. */
+  readonly index = signal(0);
+  /** Length of one phase; the backend says (60 s, shorter only for a demonstration). */
+  readonly phaseSeconds = signal(DEFAULT_PHASE_SECONDS);
+  readonly secondsLeft = signal(DEFAULT_PHASE_SECONDS);
+  readonly typed = signal('');
+  readonly busy = signal(false);
+  /** The research uses the EEG device and it is not connected: the baseline cannot start (checked again every few seconds). */
+  readonly eegMissing = signal(false);
+  private eegPoll: ReturnType<typeof setInterval> | null = null;
+
+  readonly phase = computed(() => this.order()[this.index()]);
+  readonly copy = computed(() => this.t().baseline);
+  readonly phaseCopy = computed(() => this.copy().phases[this.phase()]);
+  /** Fraction of the phase that has passed (drives the ring). */
+  readonly progress = computed(() => 1 - this.secondsLeft() / this.phaseSeconds());
+  readonly ringOffset = computed(() => 2 * Math.PI * 54 * (1 - this.progress()));
+  readonly dots = computed(() => this.order().map((p, i) => ({ phase: p, state: i < this.index() ? 'done' : i === this.index() ? 'current' : 'todo' })));
+  /** "one minute" for the normal 60 s, else the number of seconds, for the introduction text. */
+  readonly durationText = computed(() => (this.phaseSeconds() === 60 ? this.copy().durationMinute : this.copy().durationSeconds.replace('{s}', String(this.phaseSeconds()))));
+  readonly introText = computed(() => this.copy().intro.replace('{duration}', this.durationText()));
+  readonly phaseLabel = computed(() => this.copy().phaseOf.replace('{n}', String(this.index() + 1)).replace('{total}', String(this.order().length)));
+  readonly secondsLabel = computed(() => this.copy().secondsLeft.replace('{s}', String(Math.ceil(this.secondsLeft()))));
+
+  private startedAtMs = 0;
+  private timer: ReturnType<typeof setInterval> | null = null;
+  private audio: AudioContext | null = null;
+
+  ngOnInit(): void {
+    this.load();
+  }
+
+  /** While the device is missing the status is asked again, so the start button unlocks by itself once it connects. */
+  private syncEegPoll(): void {
+    if (this.eegMissing() && !this.eegPoll) {
+      this.eegPoll = setInterval(() => {
+        this.sessions.baselineStatus(this.participantId(), this.linkToken()).subscribe({
+          next: (s) => {
+            this.eegMissing.set(!!s.eeg?.required && !s.eeg.connected);
+            this.syncEegPoll();
+          },
+          error: () => { /* the next tick asks again */ }
+        });
+      }, 3000);
+    } else if (!this.eegMissing() && this.eegPoll) {
+      clearInterval(this.eegPoll);
+      this.eegPoll = null;
+    }
+  }
+
+  ngOnDestroy(): void {
+    if (this.eegPoll) clearInterval(this.eegPoll);
+    this.stopTimer();
+    void this.audio?.close();
+  }
+
+  /** Reads where the baseline stands and shows the right screen: intro, the next phase, a running phase, or done. */
+  load(): void {
+    this.stage.set('loading');
+    this.sessions.baselineStatus(this.participantId(), this.linkToken()).subscribe({
+      next: (s) => this.applyStatus(s),
+      error: () => this.stage.set('error')
+    });
+  }
+
+  private applyStatus(s: BaselineStatusResponse): void {
+    this.order.set(s.order);
+    if (s.durationSeconds > 0) this.phaseSeconds.set(s.durationSeconds);
+    this.eegMissing.set(!!s.eeg?.required && !s.eeg.connected);
+    this.syncEegPoll();
+    if (s.done) {
+      this.stage.set('done');
+      return;
+    }
+    const next = s.order.findIndex((p) => !s.phases.find((x) => x.phase === p)?.endedAt);
+    if (next === -1) {
+      this.finish();
+      return;
+    }
+    this.index.set(next);
+    this.typed.set('');
+    const running = s.phases.find((x) => x.phase === s.order[next]);
+    if (running && !running.endedAt) {
+      // A reload while a phase was running: carry on from the start the backend recorded.
+      this.startedAtMs = Date.parse(running.startedAt);
+      this.stage.set('running');
+      this.runTimer();
+      return;
+    }
+    this.stage.set(next === 0 && s.phases.length === 0 ? 'intro' : 'ready');
+  }
+
+  /** "Start the measurement" / "Start" / "Next activity": all start the phase that is up next. */
+  begin(): void {
+    if (this.busy() || this.eegMissing()) return;
+    this.ensureAudio();
+    this.busy.set(true);
+    this.sessions.baselinePhase(this.participantId(), this.linkToken(), this.phase(), 'start').subscribe({
+      next: () => {
+        this.busy.set(false);
+        this.startedAtMs = Date.now();
+        this.secondsLeft.set(this.phaseSeconds());
+        this.typed.set('');
+        this.stage.set('running');
+        this.runTimer();
+      },
+      error: (err) => {
+        this.busy.set(false);
+        // The device dropped out between the page loading and the click: stay on the screen that waits for it instead of an error.
+        if ((err?.error as { error?: string } | null)?.error === 'EEG_NOT_CONNECTED') {
+          this.eegMissing.set(true);
+          this.syncEegPoll();
+          return;
+        }
+        this.stage.set('error');
+      }
+    });
+  }
+
+  private runTimer(): void {
+    this.stopTimer();
+    const tick = () => {
+      const left = this.phaseSeconds() - (Date.now() - this.startedAtMs) / 1000;
+      this.secondsLeft.set(Math.max(0, left));
+      if (left <= 0) {
+        this.stopTimer();
+        this.endPhase();
+      }
+    };
+    tick();
+    this.timer = setInterval(tick, TICK_MS);
+  }
+
+  private stopTimer(): void {
+    if (this.timer) clearInterval(this.timer);
+    this.timer = null;
+  }
+
+  /** The minute is over: sound the signal, tell the backend (it checks the length), then move on. Retries once if its clock was a hair behind. */
+  private endPhase(attempt = 0): void {
+    this.stage.set('finishing');
+    // ONE signal, always the same: it ends this activity and starts the next one (it has to be clear with closed eyes, so it is not too short).
+    this.beep(800, 350);
+    const typedChars = this.phase() === 'TYPING' ? this.typed().length : null;
+    this.sessions.baselinePhase(this.participantId(), this.linkToken(), this.phase(), 'end', typedChars).subscribe({
+      next: () => {
+        if (this.index() >= this.order().length - 1) {
+          this.finish();
+        } else {
+          this.index.update((i) => i + 1);
+          this.typed.set('');
+          // The next activity starts by itself: the signal that just sounded is its start.
+          this.begin();
+        }
+      },
+      error: (err) => {
+        const code = (err?.error as { error?: string } | null)?.error;
+        if (code === 'TOO_EARLY' && attempt < 3) {
+          setTimeout(() => this.endPhase(attempt + 1), 1500);
+        } else {
+          this.stage.set('error');
+        }
+      }
+    });
+  }
+
+  private finish(): void {
+    this.stage.set('finishing');
+    this.sessions.baselineComplete(this.participantId(), this.linkToken()).subscribe({
+      next: () => {
+        this.stage.set('done');
+        // Nothing to click: the participant goes on to the screen that waits for the researcher.
+        this.completed.emit();
+      },
+      error: () => this.stage.set('error')
+    });
+  }
+
+  proceed(): void {
+    this.completed.emit();
+  }
+
+  // The signal at the end of a phase must work with closed eyes. The audio context is created inside a click, as browsers require.
+  private ensureAudio(): void {
+    if (!this.audio) {
+      try {
+        this.audio = new AudioContext();
+      } catch {
+        this.audio = null;
+      }
+    }
+    void this.audio?.resume();
+  }
+
+  private beep(freq: number, ms: number): void {
+    const ctx = this.audio;
+    if (!ctx) return;
+    try {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.frequency.value = freq;
+      gain.gain.value = 0.25;
+      osc.connect(gain).connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + ms / 1000);
+    } catch {
+      /* no sound: the countdown on screen still works */
+    }
+  }
+}

@@ -27,8 +27,13 @@ export class FinishReviewModalComponent implements OnInit {
   /** When false, the modal can only leave via a real decision submit — no X button, Escape, or backdrop click. */
   readonly closable = input<boolean>(true);
 
+  /** Text typed earlier and kept by the host: closing the form by mistake (X, Escape, backdrop) must not lose it. */
+  readonly initialComment = input<string>('');
+
   readonly closed = output<void>();
   readonly decisionSubmitted = output<ReviewDecision>();
+  /** Every edit of the comment, so the host can keep the draft while this form is closed. */
+  readonly commentChange = output<string>();
 
   private readonly sessionService = inject(SessionService);
   readonly i18n = inject(I18nService);
@@ -49,6 +54,7 @@ export class FinishReviewModalComponent implements OnInit {
   @ViewChild('textarea') private textareaRef!: ElementRef<HTMLTextAreaElement>;
 
   ngOnInit(): void {
+    this.comment.set(this.initialComment());
     setTimeout(() => this.textareaRef?.nativeElement.focus(), 50);
   }
 

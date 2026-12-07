@@ -4,7 +4,7 @@
 
   @if (sessionId() && timerMinutes() !== null && !reviewFinished()) {
     <div class="study-timer-bar">
-      <app-timer-display [minutes]="timerMinutes()!" (expired)="onTimerExpired()"></app-timer-display>
+      <app-timer-display [minutes]="timerMinutes()!" [continueAfterZero]="timerContinues()" (expired)="onTimerExpired()"></app-timer-display>
     </div>
   }
 
@@ -98,7 +98,7 @@
                 #hybridReportRef
                 [sessionId]="sessionId()!"
                 [sectioned]="true"
-                [trackEngagement]="true"
+                [trackEngagement]="!isIntroSession()"
               />
             </div>
             @if (hybridChatOpen()) {
@@ -111,12 +111,14 @@
                   <span>{{ t().hybridChatTitle }}</span>
                   <button
                     type="button"
-                    (click)="hybridChatOpen.set(false)"
+                    (click)="closeHybridChat()"
                     [title]="t().hybridCloseChat"
                   >✕</button>
                 </div>
                 <app-chat
+                  #hybridChatRef
                   [sessionId]="sessionId()!"
+                  [maxMessages]="isIntroSession() ? 1 : null"
                   (sectionLinkClicked)="onHybridSectionLinkClick($event)"
                 />
               </div>
@@ -132,7 +134,7 @@
             <button
               class="hybrid-chat-fab"
               type="button"
-              (click)="hybridChatOpen.set(true); hybridChatHintVisible.set(false)"
+              (click)="openHybridChat()"
             >
               <span class="hybrid-chat-fab__icon" aria-hidden="true">💬</span>
               <span>{{ t().hybridAskAi }}</span>
@@ -154,6 +156,8 @@
   <app-finish-review-modal
     [sessionId]="sessionId()!"
     [closable]="!isIntroSession()"
+    [initialComment]="decisionDraft()"
+    (commentChange)="decisionDraft.set($event)"
     (closed)="onModalClosed()"
     (decisionSubmitted)="onDecisionSubmitted($event)"
   />
@@ -163,6 +167,8 @@
   <app-next-steps-modal
     [timedOut]="nextStepsTimedOut()"
     [ready]="nextStepsReady()"
+    [introOnly]="isLabIntro()"
+    [queue]="nextStepsQueue()"
     (continued)="onNextStepsContinue()"
   />
 }

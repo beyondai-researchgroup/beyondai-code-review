@@ -1,0 +1,20 @@
+// Browser check of the lab design settings in the protocol editor of the demo research (pair of conditions + labels).
+import { createRequire } from 'node:module';
+import { token } from './dry-run-helpers.mjs';
+const { chromium } = createRequire('C:/Users/Andrej/Documents/Nasa-TLX-FullImplementation-AndrejKatin/package.json')('playwright');
+const RID = 343;
+const b = await chromium.launch();
+const p = await b.newPage({ viewport: { width: 1400, height: 1000 } });
+const errs = []; p.on('pageerror', (e) => errs.push(e.message));
+const researcher = { id: 1, email: 'katin.andrej96@gmail.com', firstName: 'Andrej', lastName: 'Katin', isSuperAdmin: true, researchIds: [], researches: [], researchRoles: {} };
+await p.addInitScript(([t, r, id]) => { localStorage.setItem('admin-token', t); localStorage.setItem('admin-researcher', JSON.stringify(r)); sessionStorage.setItem('admin-selected-research', String(id)); }, [token, researcher, String(RID)]);
+await p.goto('http://localhost:4302/protocol');
+await p.waitForSelector('.seq-table', { timeout: 30000 });
+const txt = await p.locator('.comparison-field').innerText();
+console.log('comparison field:', JSON.stringify(txt));
+console.log('seq row:', JSON.stringify(await p.locator('.seq-row').first().innerText()));
+console.log('has "Hibrid":', /Hibrid/i.test(await p.locator('body').innerText()));
+await p.locator('.seq-table').scrollIntoViewIfNeeded();
+await p.screenshot({ path: 'C:/Users/Andrej/AppData/Local/Temp/claude/shots/lab-pair.png' });
+console.log('errors', errs);
+await b.close();

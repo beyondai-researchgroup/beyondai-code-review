@@ -47,14 +47,20 @@ export class AppComponent {
    * once opened; AI/Report sessions keep the normal cancel-anytime behavior.
    */
   readonly isIntroSession = computed(() => this.studyState.state()?.sessionId === 1);
+  /** The Intro tutorial of a laboratory research: only the NASA-TLX scale follows the decision. */
+  readonly isLabIntro = computed(() => this.studyState.state()?.sessionId === 1 && this.studyState.state()?.labSession === true);
 
   readonly sessionId = signal<string | null>(null);
   readonly reviewMode = signal<ReviewMode>(ReviewMode.Ai);
   readonly showFinishModal = signal(false);
+  /** The comment typed in the decision form, kept while the form is closed (a stray click on X must not lose it). */
+  readonly decisionDraft = signal('');
 
   // Per-app participant timer (2026-09-11) — from Research.TimerCodeReviewEnabled/Minutes,
   // captured at start-review time into StudyStateService. null means disabled.
   readonly timerMinutes = computed(() => this.studyState.state()?.timerMinutes ?? null);
+  /** True: at zero the timer turns red and counts into the minus, the participant is not interrupted and nothing is submitted. */
+  readonly timerContinues = computed(() => this.studyState.state()?.timerContinues === true);
   /** Guards against a double-submit (the timer firing again after a manual submit already went
    *  through, or vice versa) and hides the countdown once a decision has been recorded either
    *  way. */
@@ -72,6 +78,7 @@ export class AppComponent {
   @ViewChild('chatRef') private chatRef?: ChatComponent;
   @ViewChild('hybridReportRef') private hybridReportRef?: ReportViewComponent;
   @ViewChild('reportRef') private reportRef?: ReportViewComponent;
+  @ViewChild('hybridChatRef') private hybridChatRef?: ChatComponent;
 
   readonly fileListCollapsed = signal(false);
   readonly diffCollapsed = signal(false);
@@ -81,6 +88,18 @@ export class AppComponent {
    *  documentation view. A wholly separate overlay, not integrated with the 3-panel resize/
    *  collapse mechanism above. */
   readonly hybridChatOpen = signal(false);
+
+  /** The participant opens or closes the AI chat panel of the Hybrid mode; logged on its own so the EEG of "while chatting with the AI" can be cut from the log. */
+  openHybridChat(): void {
+    this.hybridChatOpen.set(true);
+    this.hybridChatHintVisible.set(false);
+    this.logActivity('HybridChatOpened');
+  }
+
+  closeHybridChat(): void {
+    this.hybridChatOpen.set(false);
+    this.logActivity('HybridChatClosed');
+  }
   /** Hybrid mode only — one-time hint that the AI assistant exists next to the documentation.
    *  Pilot feedback: with the chat closed by default, a tester never noticed it was there. */
   readonly hybridChatHintVisible = signal(true);
@@ -88,6 +107,8 @@ export class AppComponent {
   /** "Thanks + what's next" screen shown between the decision and the NASA-TLX hand-off. */
   readonly showNextSteps = signal(false);
   readonly nextStepsTimedOut = signal(false);
+  /** Reference-review queue: progress shown in the next-steps modal instead of the NASA-TLX steps. */
+  readonly nextStepsQueue = signal<{ done: number; total: number } | null>(null);
   /** False while the session DELETE is in flight; Continue waits for it (see finishAndHandoff). */
   readonly nextStepsReady = signal(false);
   private pendingHandoff: (() => void) | null = null;
@@ -262,14 +283,19 @@ export class AppComponent {
     this.prBaseBranch.set(event.summary.baseBranch);
     this.reviewMode.set(event.reviewMode);
     this.sessionId.set(event.sessionId);
+    this.decisionDraft.set('');
     this.selectedFileName.set(null);
     this.showDescription.set(false);
     this.hybridChatOpen.set(false);
 
+    // Reference-review queue: the time to the decision is measured from the moment the PR is on screen.
+    if (this.studyState.state()?.queue) this.sessionService.reviewOpened(event.sessionId);
+
     // Intro (study session 1) is self-guided: instead of a researcher narrating the UI live,
     // a spotlight tour walks the participant through every part of it on the real demo PR.
     if (this.studyState.state()?.sessionId === 1) {
-      setTimeout(() => this.tourService.start(this.buildIntroTourSteps(event.reviewMode)), 300);
+      const steps = this.studyState.state()?.labSession === true ? this.buildLabIntroTourSteps(event.reviewMode) : this.buildIntroTourSteps(event.reviewMode);
+      setTimeout(() => this.tourService.start(steps), 300);
     }
   }
 
@@ -409,6 +435,63 @@ export class AppComponent {
     ];
   }
 
+  /**
+   * Intro tour of the laboratory study: the two environments of the study are the documentation (Report) and the AI mode
+   * (the same documentation plus the AI assistant, i.e. the hybrid view). The session starts in the documentation, the tour
+   * switches it to the AI mode live and back before the decision step, so the practice decision keeps the first mode.
+   */
+  private buildLabIntroTourSteps(initialMode: ReviewMode): TourStep[] {
+    const tt = this.t().tour;
+    const firstFile = this.prFiles()[0]?.fileName ?? null;
+    const expandPanels = () => {
+      this.fileListCollapsed.set(false);
+      this.diffCollapsed.set(false);
+      this.chatCollapsed.set(false);
+    };
+    const docs: TourStep[] = [
+      { target: '.chat-panel', placement: 'left', title: tt.labDocTitle, body: tt.labDocBody, beforeShow: () => { this.hybridChatOpen.set(false); this.switchToMode(ReviewMode.Report); } },
+      { target: '.chat-panel', placement: 'left', title: tt.searchTitle, body: tt.labSearchBody, interactive: true, beforeShow: () => this.switchToMode(ReviewMode.Report) },
+    ];
+    const ai: TourStep[] = [
+      {
+        target: '.chat-panel', placement: 'left', title: tt.labSwitchToAiTitle, body: tt.labSwitchToAiBody,
+        beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(false); },
+      },
+      { target: '.diff-viewer', placement: 'left', title: tt.quoteTitle, body: tt.quoteBody, beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(true); } },
+      { target: '.hybrid-panel-stack__chat', placement: 'left', title: tt.chatTitle, body: tt.chatBody, beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(true); } },
+      {
+        target: '.input-row', placement: 'top', title: tt.askQuestionTitle, body: tt.askQuestionBody, interactive: true,
+        beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(true); },
+        canAdvance: () => !!this.hybridChatRef && this.hybridChatRef.userMessageCount() >= 1 && !this.hybridChatRef.streaming(),
+      },
+    ];
+    const timer: TourStep[] = this.timerMinutes() === null ? [] : [
+      { target: '.study-timer-bar', placement: 'bottom', title: tt.timerTitle, body: this.timerContinues() ? tt.timerBody : tt.timerBodyAuto },
+    ];
+    return [
+      {
+        target: null, placement: 'center', title: this.branding.visible() ? tt.welcomeTitle : tt.welcomeTitleNeutral, body: tt.welcomeBody,
+        beforeShow: () => { expandPanels(); this.showDescription.set(false); },
+      },
+      { target: '.section-files', placement: 'right', title: tt.fileListTitle, body: tt.fileListBody },
+      { target: '.section-summary', placement: 'right', title: tt.summaryTitle, body: tt.summaryBody },
+      { target: '.diff-viewer', placement: 'right', title: tt.diffTitle, body: tt.diffBody, beforeShow: () => { if (firstFile) this.onFileSelected(firstFile); } },
+      ...timer,
+      ...docs,
+      ...ai,
+      {
+        target: '.finish-btn', placement: 'right', title: tt.decisionBtnTitle, body: tt.decisionBtnBody,
+        beforeShow: () => { this.hybridChatOpen.set(false); this.switchToMode(initialMode); this.onModalClosed(); },
+      },
+      {
+        target: '.modal-dialog', placement: 'left', title: tt.finishModalTitle, body: tt.finishModalBody,
+        beforeShow: () => this.showFinishModal.set(true),
+        interactive: true,
+        hideNav: true,
+      },
+    ];
+  }
+
   onQuoteToChat(quoted: QuotedCode): void {
     this.chatRef?.insertQuote(quoted);
     this.logActivity('QuoteToChat', `${quoted.fileName}:${quoted.startLine}-${quoted.endLine}`);
@@ -455,6 +538,7 @@ export class AppComponent {
   }
 
   onDecisionSubmitted(decision: ReviewDecision): void {
+    this.nextStepsQueue.set(decision.queue ?? null);
     this.finishAndHandoff(decision.handoffToken ?? null);
   }
 
@@ -467,6 +551,11 @@ export class AppComponent {
    */
   onTimerExpired(): void {
     if (this.reviewFinished()) return; // already decided (manually or by a prior expiry) — no-op
+    if (this.timerContinues()) {
+      // The time is up but the participant is not interrupted: the timer keeps counting into the minus, only the moment is logged.
+      this.logActivity('TimerExpired');
+      return;
+    }
     this.reviewFinished.set(true);
     this.logActivity('TimerExpired');
 

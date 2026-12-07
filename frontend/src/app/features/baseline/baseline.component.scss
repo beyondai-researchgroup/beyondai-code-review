@@ -1,0 +1,222 @@
+:host {
+  display: contents;
+}
+
+.baseline {
+  width: 100%;
+  max-width: 720px;
+  margin-block: auto;
+  transition: max-width 0.2s ease;
+  padding: 2.25rem 2rem;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--loader-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+  color: var(--text-primary);
+}
+
+.baseline[data-stage='running'][data-phase='READING'],
+.baseline[data-stage='finishing'][data-phase='READING'],
+.baseline[data-stage='running'][data-phase='TYPING'],
+.baseline[data-stage='finishing'][data-phase='TYPING'] {
+  // Reading and typing need room: the whole text has to be visible at once, nobody scrolls while they read.
+  max-width: min(1240px, 96vw);
+  padding: 2rem 2.5rem;
+}
+
+.baseline[data-stage='running'][data-phase='EYES_OPEN'],
+.baseline[data-stage='finishing'][data-phase='EYES_OPEN'],
+.baseline[data-stage='running'][data-phase='EYES_CLOSED'],
+.baseline[data-stage='finishing'][data-phase='EYES_CLOSED'] {
+  // Nothing is shown while the eyes open / eyes closed phases run: an empty area inside the normal layout.
+  min-height: min(420px, 60vh);
+}
+
+.baseline-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--loader-title);
+}
+
+.baseline-subtitle {
+  margin: 0;
+  font-size: 1.25rem;
+  font-weight: 700;
+  color: var(--loader-title);
+}
+
+.baseline-step {
+  margin: 0;
+  font-size: 0.8rem;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-secondary);
+}
+
+.baseline-text {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.baseline-note {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.baseline-error {
+  margin: 0;
+  padding: 0.75rem 1rem;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  color: #e57373;
+}
+
+.baseline-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  color: var(--text-secondary);
+}
+
+.baseline-btn {
+  align-self: flex-start;
+  padding: 0.75rem 1.5rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--btn-text);
+  background: var(--btn-bg);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+
+  &:hover:not(:disabled) {
+    background: var(--btn-bg-hover);
+  }
+
+  &:disabled {
+    background: var(--btn-disabled);
+    cursor: not-allowed;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.baseline-dots {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  gap: 8px;
+}
+
+.dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--border-strong);
+
+  &--done {
+    background: var(--accent);
+  }
+
+  &--current {
+    background: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-glow);
+  }
+}
+
+.baseline-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  padding-top: 6px;
+}
+
+.ring {
+  width: 120px;
+  height: 120px;
+  transform: rotate(-90deg);
+}
+
+.ring-track {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 8;
+}
+
+.ring-bar {
+  fill: none;
+  stroke: var(--accent);
+  stroke-width: 8;
+  stroke-linecap: round;
+  transition: stroke-dashoffset 0.25s linear;
+}
+
+.seconds {
+  margin: 0;
+  font-size: 0.95rem;
+  color: var(--text-secondary);
+  font-variant-numeric: tabular-nums;
+}
+
+.cross {
+  font-size: 4rem;
+  font-weight: 300;
+  line-height: 1;
+  padding: 1.5rem 0;
+}
+
+.passage-label {
+  align-self: flex-start;
+  margin: 0;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.passage {
+  align-self: stretch;
+  margin: 0;
+  padding: 1.1rem 1.5rem;
+  font-size: 1.2rem;
+  line-height: 1.75;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-surface-alt);
+}
+
+.typing-field {
+  align-self: stretch;
+  padding: 0.75rem 1rem;
+  font: inherit;
+  font-size: 1.15rem;
+  line-height: 1.6;
+  color: var(--text-primary);
+  background: var(--input-bg);
+  border: 1px solid var(--input-border);
+  border-radius: 8px;
+  resize: none;
+
+  &:focus {
+    outline: none;
+    border-color: var(--input-focus);
+  }
+}
+
+@media (max-width: 600px) {
+  .baseline {
+    padding: 1.5rem 1rem;
+  }
+}

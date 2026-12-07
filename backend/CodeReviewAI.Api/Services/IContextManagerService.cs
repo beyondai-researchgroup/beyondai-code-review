@@ -33,11 +33,16 @@ public interface IContextManagerService
     /// included every turn so the AI can point back to a specific section via a
     /// <c>[label](#section-N)</c> link when relevant. Always <c>null</c> outside Hybrid sessions.
     /// </param>
+    /// <param name="referenceContent">
+    /// Candidate PRs only — reference excerpts (see <c>StaticReferenceContent</c>) that are added to the same
+    /// "referenced standard/specification" block when the question asks about a standard, a specification or a recommendation.
+    /// <c>null</c> for every other PR, which keeps the original trigger words and prompt.
+    /// </param>
     /// <returns>
     /// An ordered list of <see cref="ApiMessage"/> objects ready to be serialised
     /// and sent to the Anthropic Messages API.
     /// </returns>
-    List<ApiMessage> BuildMessages(PrContext pr, List<ChatMessage> history, string userQuestion, string? repoContext = null, string? docsContent = null, string lang = "sr", string? hybridDocContent = null);
+    List<ApiMessage> BuildMessages(PrContext pr, List<ChatMessage> history, string userQuestion, string? repoContext = null, string? docsContent = null, string lang = "sr", string? hybridDocContent = null, string? referenceContent = null);
 
     /// <summary>
     /// Constructs the message list for a single-shot PR report.

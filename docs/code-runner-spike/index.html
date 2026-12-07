@@ -1,0 +1,47 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>WasmSharp spike</title>
+<script type="module">
+  // Minimal client: one Worker we can terminate. window.spike is driven by Playwright.
+  let worker = null;
+  let nextId = 1;
+  const pending = new Map();
+  let progress = { loaded: 0, total: 0 };
+
+  function start() {
+    worker = new Worker('/' + (new URLSearchParams(location.search).get('r') || 'runner') + '/worker.js', { type: 'module' });
+    worker.onmessage = (e) => {
+      if (e.data.type === 'progress') { progress = { loaded: e.data.loaded, total: e.data.total }; return; }
+      const p = pending.get(e.data.id);
+      if (p) { pending.delete(e.data.id); p.resolve(e.data); }
+    };
+    worker.onerror = (e) => { for (const [, p] of pending) p.resolve({ ok: false, error: 'worker error: ' + e.message }); pending.clear(); };
+  }
+
+  function call(type, code, timeoutMs) {
+    return new Promise((resolve) => {
+      const id = nextId++;
+      let timer = null;
+      pending.set(id, { resolve: (v) => { if (timer) clearTimeout(timer); resolve(v); } });
+      if (timeoutMs) {
+        timer = setTimeout(() => {
+          pending.delete(id);
+          worker.terminate();   // the only reliable way to stop an endless loop
+          worker = null;
+          resolve({ ok: false, timedOut: true });
+        }, timeoutMs);
+      }
+      worker.postMessage({ id, type, code });
+    });
+  }
+
+  window.spike = {
+    start,
+    init: () => call('init'),
+    diag: (code) => call('diag', code),
+    run: (code, timeoutMs) => call('run', code, timeoutMs),
+    alive: () => worker !== null,
+    progress: () => progress,
+  };
+  window.spikeReady = true;
+</script>

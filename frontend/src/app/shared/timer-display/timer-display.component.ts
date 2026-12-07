@@ -1,51 +1,85 @@
-import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, computed, signal } from '@angular/core';
+import { Component, EventEmitter, Input, OnDestroy, OnInit, Output, computed, inject, signal } from '@angular/core';
+import { I18nService } from '../../core/services/i18n.service';
 
 /**
- * Per-app participant timer (2026-09-11) — a simple mm:ss countdown starting from `minutes`
- * (set once at test-start, never restarted). Emits `expired` exactly once when it reaches zero;
- * the host component decides what "expired" means (here: force-submit whatever's answered so
- * far) — this component only counts down and announces, it never touches submission logic
- * itself. Purely visual/informational until expiry per the confirmed design (no lock-out, no
- * warning-only mode — auto-submit on expiry is the host's job).
+ * Participant timer: a mm:ss countdown starting from `minutes` (set once, never restarted).
+ * It turns red for the last minute (as before). Emits `expired` exactly once when it reaches zero; the host decides what that means.
+ *
+ * `continueAfterZero` (Research.TimerCodeReviewContinues): the participant is not interrupted. At zero the timer stays red, gets a stronger
+ * look and keeps counting into the minus ("-0:05", "-1:12" ...). It still emits `expired` once, so the host can log the moment.
+ * Without it (the default) the timer stops at zero, exactly as before.
  */
 @Component({
   selector: 'app-timer-display',
   standalone: true,
   template: `
-    <div class="timer-display" [class.timer-display--warning]="remainingSeconds() <= 60">
-      {{ formatted() }}
+    <div class="timer-display" [class.timer-display--warning]="remainingSeconds() <= 60" [class.timer-display--overtime]="continueAfterZero && remainingSeconds() <= 0" role="timer">
+      <span class="timer-display__label">{{ t().studyTimerLabel }}</span>
+      <span class="timer-display__time">{{ formatted() }}</span>
     </div>
   `,
   styles: [
     `
       .timer-display {
         display: inline-flex;
-        align-items: center;
-        padding: 6px 14px;
-        border-radius: var(--radius-input, 8px);
+        align-items: baseline;
+        gap: 14px;
+        padding: 6px 28px;
+        border-radius: var(--radius-input, 10px);
         background: var(--color-surface-alt, #f2f2f2);
-        border: 1px solid var(--color-border, #ddd);
+        border: 2px solid var(--color-border, #ddd);
         font-variant-numeric: tabular-nums;
+        color: var(--color-text, inherit);
+      }
+      .timer-display__label {
+        font-size: 13px;
         font-weight: 600;
-        font-size: 14px;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        opacity: 0.75;
+      }
+      .timer-display__time {
+        font-size: 32px;
+        line-height: 1.1;
+        font-weight: 700;
+        min-width: 3.4ch;
+        text-align: center;
       }
       .timer-display--warning {
         color: var(--color-error, #c0392b);
         border-color: var(--color-error, #c0392b);
+        animation: timer-pulse 1.6s ease-in-out infinite;
+      }
+      .timer-display--overtime {
+        background: var(--color-error, #c0392b);
+        border-color: var(--color-error, #c0392b);
+        color: #fff;
+        animation: none;
+      }
+      @keyframes timer-pulse {
+        0%, 100% { box-shadow: 0 0 0 0 rgba(192, 57, 43, 0); }
+        50% { box-shadow: 0 0 0 6px rgba(192, 57, 43, 0.18); }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .timer-display--warning { animation: none; }
       }
     `,
   ],
 })
 export class TimerDisplayComponent implements OnInit, OnDestroy {
   @Input({ required: true }) minutes!: number;
+  /** Keep counting below zero instead of stopping (and without the host having to end anything). */
+  @Input() continueAfterZero = false;
   @Output() expired = new EventEmitter<void>();
 
+  readonly t = inject(I18nService).t;
   readonly remainingSeconds = signal(0);
   readonly formatted = computed(() => {
     const s = this.remainingSeconds();
-    const m = Math.floor(s / 60);
-    const sec = s % 60;
-    return `${m}:${sec.toString().padStart(2, '0')}`;
+    const abs = Math.abs(s);
+    const m = Math.floor(abs / 60);
+    const sec = abs % 60;
+    return `${s < 0 ? '-' : ''}${m}:${sec.toString().padStart(2, '0')}`;
   });
 
   private intervalId: ReturnType<typeof setInterval> | null = null;
@@ -58,7 +92,7 @@ export class TimerDisplayComponent implements OnInit, OnDestroy {
 
   private tick(): void {
     const next = this.remainingSeconds() - 1;
-    if (next <= 0) {
+    if (next <= 0 && !this.continueAfterZero) {
       this.remainingSeconds.set(0);
       this.stopInterval();
       if (!this.hasExpired) {
@@ -68,6 +102,11 @@ export class TimerDisplayComponent implements OnInit, OnDestroy {
       return;
     }
     this.remainingSeconds.set(next);
+    if (next <= 0 && !this.hasExpired) {
+      // Continuing mode: announce the moment the time ran out once, then keep counting into the minus.
+      this.hasExpired = true;
+      this.expired.emit();
+    }
   }
 
   private stopInterval(): void {

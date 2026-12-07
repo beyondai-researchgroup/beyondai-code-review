@@ -1,0 +1,9 @@
+{
+  "number": 6,
+  "title": "Paralelna obrada transakcija iz pool-a.",
+  "body": "**_Kontekst i problem:_** Metoda `ProcessTransactions` obrađuje transakcije iz pool-a jednu po jednu: za svaku se kreira dokaz, šalje se poziv ka WalletApi i transakcija se dodaje u bazu. Pri većem broju transakcija u jednom ciklusu (10 sekundi) obrada traje sve duže jer se pozivi ka drugom servisu izvršavaju sekvencijalno.\n\n**_Opis promena:_** Obrada svake transakcije izdvojena je u zasebnu metodu `ProcessTransactionAsync`, a ciklus ih pokreće paralelno pomoću `Task.WhenAll`. Merkle koren se i dalje računa jednom za ceo ciklus, a `SaveChangesAsync` se poziva nakon što se sve transakcije obrade.\n\n**_Tehnički detalji:_** Telo petlje je prebačeno u novu metodu bez izmene logike. Poziv ka WalletApi se sada čeka (`await`) umesto da se rezultat ignoriše.\n\n**_Validacija_**: Projekat se uspešno kompajlira.\n\n**_Benefiti_**: Kraće vreme obrade pri većem broju transakcija u ciklusu.\n\n**_Fleksibilnost_**: Obrada pojedinačne transakcije je izdvojena i može se lakše testirati i proširivati.\n",
+  "head": "f/task006",
+  "headSha": "398edbf1b8cf08f97ac007bd4e284beebac6ca3e",
+  "base": "master",
+  "savedAt": "2026-12-01T20:33:33.476Z"
+}

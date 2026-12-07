@@ -1,0 +1,9 @@
+{
+  "number": 11,
+  "title": "Izlaganje dohvata tokena kroz API Gateway.",
+  "body": "**_Kontekst i problem:_** Klijentska (mobilna) aplikacija treba da prikaže trenutno stanje tokena korisnika pre nego što se pokrene transakcija, ali endpoint `getTokenForTransaction` u WalletApi nije dostupan kroz API Gateway, pa ga klijent ne može pozvati.\n\n**_Opis promena:_** U konfiguraciju YARP-a dodata je ruta `wallet-token-route` koja prosleđuje `GET wallet/getTokenForTransaction/{tokenType}/{sub}` ka `wallet-cluster`. Ruta je zaštićena politikom `authenticated`, kao i ostale rute za korisnike.\n\n**_Tehnički detalji:_** Izmena je isključivo u konfiguraciji (`appsettings.Development.json`); Gateway kod nije menjan. Dodata je i dokumentacija ruta (`Docs/gateway-routes.md`). Zahtev prolazi kroz postojeću transformaciju koja dodaje `sub` zaglavlje.\n\n**_Validacija_**: Projekat se uspešno kompajlira.\n\n**_Benefiti_**: Klijent dobija potrebne podatke bez zaobilaženja Gateway-a.\n\n**_Fleksibilnost_**: Nove rute se i dalje dodaju isključivo kroz konfiguraciju.\n",
+  "head": "f/task011",
+  "headSha": "de8b3da417e8e66bafdadc9f8ef4fc0fa48d8b8f",
+  "base": "master",
+  "savedAt": "2026-12-01T20:33:35.822Z"
+}

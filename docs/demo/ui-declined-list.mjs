@@ -1,0 +1,37 @@
+// The participants list shows a red circle (and a pill) for somebody who declined at the informed consent. Throwaway participants qa09 (declines) and qa10.
+import { createRequire } from 'node:module';
+import { admin, psql, sleep, token, purgeParticipant } from './dry-run-helpers.mjs';
+const { chromium } = createRequire('C:/Users/Andrej/Documents/Nasa-TLX-FullImplementation-AndrejKatin/package.json')('playwright');
+const RID = 343, out = process.argv[2];
+let okN = 0, badN = 0;
+const check = (n, c, x = '') => { c ? okN++ : badN++; console.log(c ? 'PASS' : 'FAIL', n, x); };
+for (const p of ['qa09', 'qa10']) purgeParticipant(RID, p);
+await admin('POST', '/participants/import', { researchId: RID, participants: ['qa09', 'qa10'].map((p) => ({ participantId: p, email: `${p}@example.test`, language: 'sr', group: 'Demo' })), tasks: [] });
+for (const p of ['qa09', 'qa10']) await admin('POST', `/protocol-progress/${RID}/participants/${p}/start`, {});
+await sleep(2000);
+const g = (p) => psql(`SELECT "Guid" FROM "Participant" WHERE "ResearchId" = ${RID} AND "ParticipantId" = '${p}'`);
+const tok = psql(`SELECT l."Token" FROM "ProtocolStepLink" l JOIN "ResearchProtocolStep" s ON s."Id" = l."StepId" WHERE l."ParticipantGuid" = '${g('qa09')}' AND s."StepType" = 'CONSENT'`);
+const r = await fetch(`http://localhost:4316/api/link/${tok}/submit`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ declined: true, lang: 'sr' }) });
+check('participant declined through the forms API', r.status === 201);
+
+const browser = await chromium.launch();
+const page = await (await browser.newContext({ viewport: { width: 1500, height: 900 } })).newPage();
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+const researcher = { id: 1, email: 'katin.andrej96@gmail.com', firstName: 'Andrej', lastName: 'Katin', isSuperAdmin: true, researchIds: [], researches: [], researchRoles: {} };
+await page.addInitScript(([t, rr, id]) => { localStorage.setItem('admin-token', t); localStorage.setItem('admin-researcher', JSON.stringify(rr)); sessionStorage.setItem('admin-selected-research', String(id)); }, [token, researcher, String(RID)]);
+await page.goto('http://localhost:4302/protocol-participants');
+await page.waitForSelector('tr:has-text("qa09")', { timeout: 30000 });
+const row9 = page.locator('tr', { hasText: 'qa09' }), row10 = page.locator('tr', { hasText: 'qa10' });
+check('declined row: red circle on the consent step', (await row9.locator('.cell--DECLINED').count()) === 1 && (await row9.locator('.cell--DECLINED').innerText()) === '✕');
+check('declined row: pill "Odbio/la učešće"', /Odbio\/la učešće/.test(await row9.locator('[data-testid="declined-pill"]').innerText()));
+check('other participant: orange consent circle, no red', (await row10.locator('.cell--DECLINED').count()) === 0 && (await row10.locator('.cell--SENT').count()) >= 1);
+const bg = await row9.locator('.cell--DECLINED').evaluate((e) => getComputedStyle(e).borderColor);
+check('the circle is red', /rgb\(2[0-9]{2}, [0-9]{1,2}, [0-9]{1,3}\)|rgb\(252, 129, 129\)/.test(bg), bg);
+check('Start button is disabled for the declined participant', await row9.locator('button', { hasText: /Pokreni|Start/ }).count() === 0 || await row9.locator('button', { hasText: /Pokreni|Start/ }).first().isDisabled());
+check('legend explains the red circle', (await page.locator('.legend .cell--DECLINED').count()) === 1);
+await page.screenshot({ path: `${out}/participants-declined.png` });
+check('no page errors', errors.length === 0, errors.join(' | '));
+await browser.close();
+for (const p of ['qa09', 'qa10']) purgeParticipant(RID, p);
+console.log(`${okN} passed, ${badN} failed`);

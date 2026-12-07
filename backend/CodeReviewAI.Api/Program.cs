@@ -62,6 +62,8 @@ builder.Services.AddSingleton<IStudyService, StudyService>();
 builder.Services.AddSingleton<IActivityLogService, ActivityLogService>();
 builder.Services.AddSingleton<IBlobStorageService, R2BlobStorageService>();
 
+builder.Services.AddHttpClient<IEegGuard, EegGuard>();
+builder.Services.AddHttpClient<IProtocolEngineNotifier, ProtocolEngineNotifier>();
 builder.Services.AddHttpClient<IEegControlService, EegControlService>(client =>
 {
     var eegUrl = builder.Configuration["Eeg:ControlUrl"] ?? "http://localhost:5900";
@@ -70,6 +72,7 @@ builder.Services.AddHttpClient<IEegControlService, EegControlService>(client =>
 });
 
 var app = builder.Build();
+BaselinePhases.Configure(app.Configuration.GetValue<int?>("Baseline:PhaseSeconds"));
 
 app.UseMiddleware<GlobalExceptionMiddleware>();
 app.UseCors();

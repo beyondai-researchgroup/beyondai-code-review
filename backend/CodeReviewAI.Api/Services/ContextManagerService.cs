@@ -25,7 +25,7 @@ internal sealed class ContextManagerService : IContextManagerService
     ];
 
     /// <inheritdoc />
-    public List<ApiMessage> BuildMessages(PrContext pr, List<ChatMessage> history, string userQuestion, string? repoContext = null, string? docsContent = null, string lang = "sr", string? hybridDocContent = null)
+    public List<ApiMessage> BuildMessages(PrContext pr, List<ChatMessage> history, string userQuestion, string? repoContext = null, string? docsContent = null, string lang = "sr", string? hybridDocContent = null, string? referenceContent = null)
     {
         var messages = new List<ApiMessage>();
 
@@ -52,7 +52,7 @@ internal sealed class ContextManagerService : IContextManagerService
 
         // 4b. Reference standard/specification — conditional, only when the question itself
         // seems to be asking about one. This content is never shown anywhere in the UI.
-        var docsBlock = BuildDocsBlock(docsContent, userQuestion, lang);
+        var docsBlock = BuildDocsBlock(docsContent, userQuestion, lang, referenceContent);
         if (docsBlock is not null)
         {
             messages.Add(new ApiMessage("user", docsBlock));
@@ -264,19 +264,30 @@ internal sealed class ContextManagerService : IContextManagerService
     /// question looks like it's asking about a standard/specification — keeps it out of every
     /// other turn's token budget, matching how <see cref="BuildPatchBlock"/> gates patches.
     /// </summary>
-    private static string? BuildDocsBlock(string? docsContent, string userQuestion, string lang)
+    private static string? BuildDocsBlock(string? docsContent, string userQuestion, string lang, string? referenceContent = null)
     {
-        if (string.IsNullOrWhiteSpace(docsContent))
+        var hasDocs = !string.IsNullOrWhiteSpace(docsContent);
+        var hasReference = !string.IsNullOrWhiteSpace(referenceContent);
+        if (!hasDocs && !hasReference)
             return null;
 
         var lowerQuestion = userQuestion.ToLowerInvariant();
-        if (!DocsTriggerWords.Any(w => lowerQuestion.Contains(w)))
+        var triggered = DocsTriggerWords.Any(w => lowerQuestion.Contains(w))
+            || (hasReference && StaticReferenceContent.TriggerWords.Any(w => lowerQuestion.Contains(w)));
+        if (!triggered)
             return null;
 
         var sb = new StringBuilder();
         sb.AppendLine(lang == "en" ? "## Referenced standard/specification" : "## Referentni standard/specifikacija");
         sb.AppendLine();
-        sb.AppendLine(docsContent);
+        if (hasDocs)
+            sb.AppendLine(docsContent);
+        if (hasReference)
+        {
+            if (hasDocs)
+                sb.AppendLine();
+            sb.AppendLine(referenceContent);
+        }
         return sb.ToString().TrimEnd();
     }
 

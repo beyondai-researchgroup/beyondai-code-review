@@ -49,6 +49,18 @@ export interface Translations {
   hybridChatHint: string;
   hybridChatHintDismiss: string;
 
+  queueStartTitle: string;
+  queueProgress: string;
+  queueRemaining: string;
+  queueNote: string;
+  queueStart: string;
+  queueContinue: string;
+  queueInterrupted: string;
+  queueSavedTitle: string;
+  queueSavedLead: string;
+  queueSavedLeadLast: string;
+  queueNext: string;
+  queueFinish: string;
   nextStepsTitle: string;
   nextStepsLead: string;
   nextStepsLeadTimedOut: string;
@@ -59,6 +71,9 @@ export interface Translations {
   nextStepsSurveyDesc: string;
   nextStepsDuration: string;
   nextStepsContinue: string;
+  /** Intro tutorial: only the workload scale follows (no post-session questionnaire). */
+  nextStepsLeadIntro: string;
+  nextStepsDurationIntro: string;
 
   loadRepoContext: string;
   repoContextLoading: string;
@@ -109,9 +124,46 @@ export interface Translations {
   studyGoToConsent: string;
   studyBaselineRequiredTitle: string;
   studyBaselineRequiredText: string;
+  /** Laboratory design: the researcher has not opened this session yet. */
+  studyWaitingTitle: string;
+  studyWaitingText: string;
+  /** "{time}" is replaced by the time the session can be opened. */
+  studyWaitingUnlock: string;
+  studyReviewWaitingTitle: string;
+  studyReviewWaitingText: string;
+  /** Guided baseline (5 one-minute phases) recorded before each laboratory session. */
+  baseline: {
+    title: string;
+    intro: string;
+    durationMinute: string;
+    durationSeconds: string;
+    introNote: string;
+    begin: string;
+    phaseOf: string;
+    start: string;
+    secondsLeft: string;
+    next: string;
+    finishing: string;
+    doneTitle: string;
+    doneText: string;
+    continue: string;
+    error: string;
+    retry: string;
+    loading: string;
+    closedEyesHint: string;
+    eegMissing: string;
+    readingLabel: string;
+    typingLabel: string;
+    typingPlaceholder: string;
+    readingText: string;
+    typingText: string;
+    phases: Record<'EYES_OPEN' | 'EYES_CLOSED' | 'REST' | 'READING' | 'TYPING', { title: string; instruction: string }>;
+  };
   /** Fixed comment recorded on a timer-driven auto-submit (Decision=TimedOut) — see
    *  AppComponent.onTimerExpired. Not shown as a UI label, just the stored comment text. */
   studyTimerExpiredComment: string;
+  /** Small caption above the countdown of the review. */
+  studyTimerLabel: string;
   tour: {
     next: string;
     back: string;
@@ -145,6 +197,15 @@ export interface Translations {
     decisionBtnBody: string;
     finishModalTitle: string;
     finishModalBody: string;
+    /** Laboratory introduction: the two review environments are the documentation and the AI mode (documentation + AI assistant). */
+    timerTitle: string;
+    timerBody: string;
+    timerBodyAuto: string;
+    labDocTitle: string;
+    labDocBody: string;
+    labSearchBody: string;
+    labSwitchToAiTitle: string;
+    labSwitchToAiBody: string;
   };
 }
 
@@ -202,6 +263,18 @@ export const translations: Record<Lang, Translations> = {
     hybridChatHint: 'U ovoj sesiji pored dokumentacije možete da koristite i AI asistenta. Otvorite ga dugmetom „Pitaj AI asistenta“ u donjem desnom uglu.',
     hybridChatHintDismiss: 'U redu',
 
+    queueStartTitle: 'Pregled Pull Request-ova',
+    queueProgress: 'Pull Request {index} od {total}',
+    queueRemaining: 'Završeno: {done} od {total}. Možete da napravite pauzu između Pull Request-ova i da se vratite preko istog linka, napredak se pamti.',
+    queueNote: 'Vreme se meri od trenutka kad se Pull Request učita do trenutka kad donesete odluku. Pritisnite dugme kad ste spremni.',
+    queueStart: 'Počni pregled',
+    queueContinue: 'Nastavi pregled',
+    queueInterrupted: 'Ovaj Pull Request je već bio otvoren, a pregled nije završen. Učitaće se ponovo, od početka.',
+    queueSavedTitle: 'Odluka je sačuvana',
+    queueSavedLead: 'Završeno: {done} od {total}. Sledeći Pull Request počinje tek kad Vi pritisnete dugme.',
+    queueSavedLeadLast: 'Završili ste sve Pull Request-ove. Hvala!',
+    queueNext: 'Nazad na listu',
+    queueFinish: 'Završi',
     nextStepsTitle: 'Hvala! Vaša odluka je sačuvana.',
     nextStepsLead: 'Završili ste pregled Pull Request-a. Ostala su još dva kratka koraka pre kraja ove sesije.',
     nextStepsLeadTimedOut: 'Vreme za pregled Pull Request-a je isteklo i odluka je automatski sačuvana. Ostala su još dva kratka koraka pre kraja ove sesije.',
@@ -212,6 +285,8 @@ export const translations: Record<Lang, Translations> = {
     nextStepsSurveyDesc: 'Pet kratkih pitanja o tome kako ste se snašli u ovoj sesiji.',
     nextStepsDuration: 'Oba koraka zajedno traju ne više od 5 minuta.',
     nextStepsContinue: 'Nastavi na procenu opterećenja',
+    nextStepsLeadIntro: 'Završili ste uvodni pregled. Preostala je još jedna kratka skala, a zatim počinje pravi deo istraživanja.',
+    nextStepsDurationIntro: 'Traje svega nekoliko minuta.',
 
     loadRepoContext: 'Učitaj kontekst repozitorijuma',
     repoContextLoading: 'Učitavanje konteksta…',
@@ -258,9 +333,48 @@ export const translations: Record<Lang, Translations> = {
     studyConsentRequiredTitle: 'Potreban je pristanak za učešće',
     studyConsentRequiredText: 'Pre nego što nastavite, potrebno je da date pristanak za učešće u istraživanju i (ako još niste) popunite REI-40 i Big Five upitnike koje ste dobili mejlom.',
     studyGoToConsent: 'Idi na formu za pristanak',
-    studyBaselineRequiredTitle: 'Čeka se baseline merenje',
-    studyBaselineRequiredText: 'Pre prve eksperimentalne sesije istraživač treba da zabeleži vaše baseline merenje. Javite se istraživaču i pokušajte ponovo kada vam on to potvrdi.',
+    studyBaselineRequiredTitle: 'Čeka se podešavanje instrumenta',
+    studyBaselineRequiredText: 'Pre prve eksperimentalne sesije istraživač treba da završi podešavanje instrumenta. Javite se istraživaču i pokušajte ponovo kada vam on to potvrdi.',
+    studyWaitingTitle: 'Sačekajte istraživača',
+    studyWaitingText: 'Istraživač još nije otvorio ovu sesiju. Obratite mu se kad budete spremni.',
+    studyWaitingUnlock: 'Sesija može da se otvori posle {time}.',
+    studyReviewWaitingTitle: 'Merenje je završeno',
+    studyReviewWaitingText: 'Sačekajte istraživača. Zadatak počinje tek kad Vas on pusti, a ova stranica će se sama otvoriti.',
+    baseline: {
+      title: 'Podešavanje instrumenta',
+      durationMinute: 'jedan minut',
+      durationSeconds: '{s} sekundi',
+      intro: 'Pre zadatka sledi pet kratkih aktivnosti, svaka traje {duration}. Pratite uputstvo na ekranu i ostanite mirni, bez pokreta glave.',
+      introNote: 'Aktivnosti se smenjuju same. Jedan zvučni signal označava kraj jedne i početak sledeće aktivnosti, pa ne morate ništa da kliknete.',
+      begin: 'Počni merenje',
+      phaseOf: 'Aktivnost {n} od {total}',
+      start: 'Počni',
+      secondsLeft: 'preostalo vreme: {s} s',
+      next: 'Sledeća aktivnost',
+      finishing: 'Završavam…',
+      doneTitle: 'Početno merenje je završeno',
+      doneText: 'Hvala. Sada sledi zadatak.',
+      continue: 'Nastavi na zadatak',
+      error: 'Došlo je do greške. Obratite se istraživaču.',
+      retry: 'Pokušaj ponovo',
+      loading: 'Učitavanje…',
+      eegMissing: 'EEG uređaj nije povezan, pa merenje ne može da počne. Obratite se istraživaču. Dugme će se otključati čim se uređaj poveže.',
+      closedEyesHint: 'Kad čujete zvučni signal, otvorite oči. Sledeća aktivnost počinje odmah.',
+      readingLabel: 'Čitajte tekst u sebi:',
+      typingLabel: 'Prekucajte tekst što tačnije i brže možete:',
+      typingPlaceholder: 'Ovde kucajte…',
+      readingText: 'Srbija ima bogatu istoriju koja počinje još u praistoriji. Na njenoj teritoriji nalaze se Lepenski vir i Vinča, kulturna nalazišta koja spadaju među najstarija u Evropi. U antičko doba ove krajeve su naseljavala ilirska, tračka i keltska plemena, a potom ih je zauzelo Rimsko carstvo. Na prostoru današnje Srbije rođeno je čak sedamnaest rimskih careva, među njima i Konstantin Veliki, rođen u Nišu. Srbi su se na Balkan doselili u šestom i sedmom veku. U srednjem veku nastala je samostalna kneževina, zatim kraljevina, a za vreme cara Dušana u četrnaestom veku i carstvo koje se prostiralo od Dunava do Egejskog mora. Dušanov zakonik, donet 1349. godine, ubraja se među najvažnije pravne spomenike tog doba. Posle Kosovske bitke 1389. godine zemlja je postepeno došla pod osmansku vlast, a Smederevo je 1459. godine palo kao poslednja prestonica. Prvi srpski ustanak, koji je 1804. godine vodio Karađorđe Petrović, i Drugi srpski ustanak, 1815. godine pod vođstvom Miloša Obrenovića, doveli su do obnove srpske države. Berlinski kongres je 1878. godine priznao nezavisnost kneževine, a 1882. godine proglašeno je kraljevstvo. Posle Prvog svetskog rata Srbija je ušla u sastav Kraljevine Srba, Hrvata i Slovenaca, koja je kasnije postala Jugoslavija. Tokom devedesetih godina Jugoslavija se raspala, a 2006. godine Srbija je ponovo postala potpuno samostalna država.',
+      typingText: 'Prema popisu stanovništva iz 2022. godine Srbija je imala oko 6,6 miliona stanovnika, ne računajući Kosovo i Metohiju. Najveći grad je Beograd, u kome živi oko 1,7 miliona ljudi, odnosno četvrtina stanovništva zemlje. Posle Beograda najveći gradovi su Novi Sad, Niš i Kragujevac. Broj stanovnika se smanjuje već nekoliko decenija zbog niskog nataliteta i iseljavanja mladih, a prosečna starost iznosi oko 44 godine. Većinu stanovništva čine Srbi, a među manjinama najbrojniji su Mađari, Romi i Bošnjaci. Pored srpskog jezika, u pojedinim opštinama službeno se koriste i mađarski, slovački, rumunski, rusinski i hrvatski jezik. Većina građana pripada Srpskoj pravoslavnoj crkvi, a među verskim zajednicama ima i katolika, muslimana i protestanata.',
+      phases: {
+        EYES_OPEN: { title: 'Oči otvorene', instruction: 'Gledajte u krst na sredini ekrana i ostanite opušteni i mirni.' },
+        EYES_CLOSED: { title: 'Oči zatvorene', instruction: 'Zatvorite oči i ostanite opušteni i mirni. Kad čujete zvučni signal, otvorite oči.' },
+        REST: { title: 'Pauza', instruction: 'Opustite se. Ne morate ništa da radite, samo mirno gledajte u ekran.' },
+        READING: { title: 'Čitanje u tišini', instruction: 'Čitajte tekst u sebi, ne naglas.' },
+        TYPING: { title: 'Prekucavanje teksta', instruction: 'Prekucajte prikazani tekst u polje ispod.' }
+      }
+    },
     studyTimerExpiredComment: 'Vreme za pregled je isteklo - automatski poslato.',
+    studyTimerLabel: 'Preostalo vreme',
     tour: {
       next: 'Dalje →',
       back: '← Nazad',
@@ -293,6 +407,14 @@ export const translations: Record<Lang, Translations> = {
       decisionBtnBody: 'Kada ste spremni, ovim dugmetom otvarate formu za finalnu odluku o Pull Requestu.',
       finishModalTitle: 'Forma za odluku - vaš red',
       finishModalBody: 'Ovo je poslednji korak. Za ovu vežbu upišite kratak komentar (npr. „Intro") i kliknite „Prihvati" ili „Odbaci" - nije bitno koje, ovo je samo vežba. To će vas automatski prebaciti na NASA-TLX upitnik, gde vas čeka sličan kratak vodič.',
+      timerTitle: 'Tajmer',
+      timerBody: 'Ovo je tajmer. U pravoj sesiji pokazuje koliko vremena imate za pregled. U poslednjem minutu postaje crven. Kada vreme istekne, nastavlja da teče u minus, ali vas niko ne prekida: služi samo da pratite vreme.',
+      timerBodyAuto: 'Ovo je tajmer. U pravoj sesiji pokazuje koliko vremena imate za pregled. U poslednjem minutu postaje crven, a kada vreme istekne, vaša odluka se šalje automatski.',
+      labDocTitle: 'Dokumentacija',
+      labDocBody: 'Ovde je tehnička dokumentacija projekta i ovog Pull Requesta, podeljena u sekcije. Kliknite na naslov sekcije da je otvorite ili zatvorite; više sekcija može biti otvoreno istovremeno.',
+      labSearchBody: 'Ukucajte pojam ovde da pronađete sva mesta gde se pominje u dokumentaciji - strelice vas vode kroz rezultate, a „✕" briše pretragu.',
+      labSwitchToAiTitle: 'Prelazimo na AI mode',
+      labSwitchToAiBody: 'U nekim sesijama uz dokumentaciju dobijate i AI asistenta. Da biste ga videli uživo, sada ćemo prebaciti ovaj panel: dokumentacija ostaje, a dobijate i dugme „Pitaj AI asistenta" koje otvara chat.',
     },
   },
   en: {
@@ -348,6 +470,18 @@ export const translations: Record<Lang, Translations> = {
     hybridChatHint: 'In this session you can use the AI assistant alongside the documentation. Open it with the “Ask the AI assistant” button in the bottom-right corner.',
     hybridChatHintDismiss: 'Got it',
 
+    queueStartTitle: 'Pull Request review',
+    queueProgress: 'Pull Request {index} of {total}',
+    queueRemaining: 'Finished: {done} of {total}. You can take a break between Pull Requests and come back through the same link; your progress is remembered.',
+    queueNote: 'The time is measured from the moment the Pull Request loads to the moment you make your decision. Press the button when you are ready.',
+    queueStart: 'Start review',
+    queueContinue: 'Continue review',
+    queueInterrupted: 'This Pull Request was opened before and the review was not finished. It will load again, from the start.',
+    queueSavedTitle: 'Decision saved',
+    queueSavedLead: 'Finished: {done} of {total}. The next Pull Request only starts when you press the button.',
+    queueSavedLeadLast: 'You have finished all Pull Requests. Thank you!',
+    queueNext: 'Back to the list',
+    queueFinish: 'Finish',
     nextStepsTitle: 'Thank you! Your decision has been saved.',
     nextStepsLead: 'You have finished reviewing the pull request. Two short steps remain before this session ends.',
     nextStepsLeadTimedOut: 'The time for reviewing the pull request has run out and your decision was saved automatically. Two short steps remain before this session ends.',
@@ -358,6 +492,8 @@ export const translations: Record<Lang, Translations> = {
     nextStepsSurveyDesc: 'Five short questions about how this session went for you.',
     nextStepsDuration: 'Both steps together take no more than 5 minutes.',
     nextStepsContinue: 'Continue to the workload rating',
+    nextStepsLeadIntro: 'You have finished the introductory review. One short scale remains, and then the actual part of the study begins.',
+    nextStepsDurationIntro: 'It takes only a few minutes.',
 
     loadRepoContext: 'Load repository context',
     repoContextLoading: 'Loading context…',
@@ -404,9 +540,48 @@ export const translations: Record<Lang, Translations> = {
     studyConsentRequiredTitle: 'Consent to participate is required',
     studyConsentRequiredText: "Before continuing, you need to give consent to participate in the research and (if you haven't yet) complete the REI-40 and Big Five questionnaires you received by email.",
     studyGoToConsent: 'Go to the consent form',
-    studyBaselineRequiredTitle: 'Waiting on your baseline measurement',
-    studyBaselineRequiredText: "Your researcher needs to record your baseline measurement before your first experimental session. Please check with your researcher and try again once they confirm it.",
+    studyBaselineRequiredTitle: 'Waiting for the instrument setup',
+    studyBaselineRequiredText: "Your researcher needs to finish the instrument setup before your first experimental session. Please check with your researcher and try again once they confirm it.",
+    studyWaitingTitle: 'Please wait for the researcher',
+    studyWaitingText: 'The researcher has not opened this session yet. Let them know when you are ready.',
+    studyWaitingUnlock: 'The session can be opened after {time}.',
+    studyReviewWaitingTitle: 'The measurement is finished',
+    studyReviewWaitingText: 'Please wait for the researcher. The task only starts when they let you begin, and this page will open by itself.',
+    baseline: {
+      title: 'Instrument setup',
+      durationMinute: 'one minute',
+      durationSeconds: '{s} seconds',
+      intro: 'Before the task there are five short activities, each lasting {duration}. Follow the instructions on the screen and stay still, without moving your head.',
+      introNote: 'The activities follow one another by themselves. One sound signal marks the end of one activity and the start of the next, so you do not need to click anything.',
+      begin: 'Start the measurement',
+      phaseOf: 'Activity {n} of {total}',
+      start: 'Start',
+      secondsLeft: 'time left: {s} s',
+      next: 'Next activity',
+      finishing: 'Finishing…',
+      doneTitle: 'The starting measurement is finished',
+      doneText: 'Thank you. The task comes next.',
+      continue: 'Continue to the task',
+      error: 'Something went wrong. Please tell the researcher.',
+      retry: 'Try again',
+      loading: 'Loading…',
+      eegMissing: 'The EEG device is not connected, so the measurement cannot start. Please tell the researcher. The button unlocks as soon as the device connects.',
+      closedEyesHint: 'When you hear the signal, open your eyes. The next activity starts right away.',
+      readingLabel: 'Read the text silently:',
+      typingLabel: 'Type the text as accurately and quickly as you can:',
+      typingPlaceholder: 'Type here…',
+      readingText: 'Serbia has a rich history that begins in prehistory. Its territory is home to Lepenski Vir and Vinča, cultural sites that are among the oldest in Europe. In antiquity these lands were settled by Illyrian, Thracian and Celtic tribes and were then taken by the Roman Empire. As many as seventeen Roman emperors were born on the territory of present-day Serbia, among them Constantine the Great, born in Niš. The Serbs settled in the Balkans in the sixth and seventh centuries. In the Middle Ages an independent principality arose, then a kingdom, and under Emperor Dušan in the fourteenth century an empire that stretched from the Danube to the Aegean Sea. Dušan\'s Code, enacted in 1349, is counted among the most important legal monuments of that age. After the Battle of Kosovo in 1389 the country gradually came under Ottoman rule, and Smederevo fell in 1459 as the last capital. The First Serbian Uprising, led in 1804 by Karađorđe Petrović, and the Second Serbian Uprising, in 1815 under Miloš Obrenović, led to the restoration of the Serbian state. The Congress of Berlin recognised the independence of the principality in 1878, and a kingdom was proclaimed in 1882. After the First World War Serbia became part of the Kingdom of Serbs, Croats and Slovenes, which later became Yugoslavia. During the 1990s Yugoslavia broke apart, and in 2006 Serbia became a fully independent state again.',
+      typingText: 'According to the 2022 census, Serbia had about 6.6 million inhabitants, not counting Kosovo and Metohija. The largest city is Belgrade, home to about 1.7 million people, a quarter of the country\'s population. After Belgrade the largest cities are Novi Sad, Niš and Kragujevac. The population has been shrinking for several decades because of a low birth rate and the emigration of young people, and the average age is about 44. Most of the population are Serbs, and the most numerous minorities are Hungarians, Roma and Bosniaks. Besides Serbian, Hungarian, Slovak, Romanian, Rusyn and Croatian are officially used in some municipalities. Most citizens belong to the Serbian Orthodox Church, and the religious communities also include Catholics, Muslims and Protestants.',
+      phases: {
+        EYES_OPEN: { title: 'Eyes open', instruction: 'Look at the cross in the middle of the screen and stay relaxed and still.' },
+        EYES_CLOSED: { title: 'Eyes closed', instruction: 'Close your eyes and stay relaxed and still. When you hear the signal, open your eyes.' },
+        REST: { title: 'Pause', instruction: 'Relax. You do not have to do anything, just look calmly at the screen.' },
+        READING: { title: 'Silent reading', instruction: 'Read the text to yourself, not aloud.' },
+        TYPING: { title: 'Typing a text', instruction: 'Type the text shown into the field below.' }
+      }
+    },
     studyTimerExpiredComment: 'The review time has expired - submitted automatically.',
+    studyTimerLabel: 'Time left',
     tour: {
       next: 'Next →',
       back: '← Back',
@@ -439,6 +614,14 @@ export const translations: Record<Lang, Translations> = {
       decisionBtnBody: 'When you\'re ready, this button opens the form for your final decision on the Pull Request.',
       finishModalTitle: 'Decision form - your turn',
       finishModalBody: 'This is the last step. For this exercise, write a short comment (e.g. "Intro") and click "Accept" or "Reject" - either is fine, this is just practice. That will automatically take you to the NASA-TLX questionnaire, where a similar short guide is waiting for you.',
+      timerTitle: 'Timer',
+      timerBody: 'This is the timer. In a real session it shows how much time you have for the review. In the last minute it turns red. When the time runs out it keeps counting into the minus, but nobody interrupts you: it only helps you keep track of time.',
+      timerBodyAuto: 'This is the timer. In a real session it shows how much time you have for the review. In the last minute it turns red, and when the time runs out your decision is submitted automatically.',
+      labDocTitle: 'Documentation',
+      labDocBody: 'Here is the technical documentation of the project and of this Pull Request, split into sections. Click a section title to open or close it; several sections can be open at the same time.',
+      labSearchBody: 'Type a term here to find every place it is mentioned in the documentation - the arrows step through the results, and "✕" clears the search.',
+      labSwitchToAiTitle: 'Switching to AI mode',
+      labSwitchToAiBody: 'In some sessions you get an AI assistant next to the documentation. To show it live, we will now switch this panel: the documentation stays, and you also get the "Ask the AI assistant" button that opens a chat.',
     },
   }
 };

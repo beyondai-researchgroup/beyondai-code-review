@@ -11,6 +11,12 @@ public interface IEegControlService
     /// <summary>Starts (or restarts) recording, tagging subsequent rows with the participant id.</summary>
     Task StartAsync(string participantId, CancellationToken ct);
 
+    /// <summary>
+    /// Starts recording into a NEW file for this participant's study session (laboratory design: one recording per session, so each
+    /// session's baseline and task are in their own file). The recorder app opens a fresh CSV on this call.
+    /// </summary>
+    Task StartSessionAsync(string participantId, int sessionId, CancellationToken ct);
+
     /// <summary>Resumes recording after a pause, without changing the participant id.</summary>
     Task ResumeAsync(CancellationToken ct);
 

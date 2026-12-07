@@ -11,6 +11,97 @@ internal static class StaticReportContent
     /// <summary>Returns the predefined report text for the given UI language.</summary>
     public static string Get(string lang) => lang == "en" ? En : Sr;
 
+    /// <summary>
+    /// Returns the documentation for the PR of a session. The candidate PRs #5 to #14 get the extended variant
+    /// (three added sentences and a "Reference standards and guidelines" subsection, all inside existing sections, so the
+    /// number of <c>##</c> sections and their positional ids do not change); every other PR gets exactly <see cref="Get(string)"/>.
+    /// </summary>
+    public static string Get(string lang, string? owner, int? prNumber) =>
+        StaticSummaryContent.IsCandidate(owner, prNumber)
+            ? (lang == "en" ? ExtendedEn.Value : ExtendedSr.Value)
+            : Get(lang);
+
+    private static readonly Lazy<string> ExtendedSr = new(() => Extend(Sr,
+        wallet: "dve konkurentne transakcije.",
+        walletAdd: " U implementaciji se zaključavanje obavlja u okviru istog poziva ka WalletMS-u kojim se dobavljaju tokeni za transakciju.",
+        mechanism: "konkurentnih zahteva.",
+        mechanismAdd: "\n- **Pristup bazi** — Entity Framework Core `DbContext` nije bezbedan za istovremeni pristup iz više niti; paralelne operacije nad istom instancom nisu podržane.",
+        api: "ne izlažu spolja.",
+        apiAdd: " Identitet korisnika Gateway prosleđuje servisima isključivo u zaglavlju `sub`; servisi ne prihvataju identitet iz putanje ni iz tela zahteva. Pozivi koji menjaju stanje (npr. zaključavanje novčanika) ne izlažu se spolja.",
+        row: "| DELETE | `/api/wallets/{address}/lock` | Interni poziv — oslobađa zaključavanje novčanika |",
+        rowAdd: "\n| GET | `/api/wallets/{address}/tokens/{tokenType}` | Interni poziv — vraća tokene za transakciju i zaključava novčanik |",
+        next: "## Model podataka",
+        standards: """
+            ### Referentni standardi i smernice
+
+            Pored standarda heširanja iz prethodnog odeljka, sistem se oslanja na sledeće javne standarde i smernice.
+
+            | Standard / smernica | Šta propisuje | Gde se primenjuje u sistemu |
+            |---|---|---|
+            | Redis, obrazac distribuiranog zaključavanja | Svaki resurs ima sopstveni ključ, a rok isteka se postavlja na tom ključu (`SET ... NX PX`); oslobađa se samo ključ koji pripada vlasniku zaključavanja | Zaključavanje novčanika |
+            | Microsoft, Entity Framework Core | `DbContext` nije bezbedan za istovremeni pristup iz više niti; paralelne operacije nad istom instancom nisu podržane, a svaki paralelni zadatak koristi sopstvenu instancu | Pristup bazi u TransactionMS-u |
+            | RFC 9110 (HTTP semantika), odeljak 9.2 | `GET` je bezbedan metod (semantika je u suštini samo za čitanje); automatsko ponavljanje zahteva dozvoljeno je samo za idempotentne metode | Dizajn ruta, politike ponovnog pokušaja |
+            | RFC 6962 (Certificate Transparency), odeljak 2.1 | Merkelovo stablo: neparan čvor se ne duplira, a levo podstablo je uvek popunjeno | Merkelov koren i validaciona putanja |
+            | OWASP API Security Top 10 (2023) | API1 autorizacija na nivou objekta, API3 na nivou svojstava objekta, API4 neograničena potrošnja resursa, API5 autorizacija na nivou funkcije | API Gateway i servisi |
+            | OWASP Logging Cheat Sheet, ASVS V7 | Beležiti bezbednosno relevantne događaje, uključujući greške validacije ulaza; ne beležiti osetljive podatke u čistom tekstu | Revizorski trag (NF6) |
+            | CWE-390, CWE-532 | Greška koja je uočena, a na koju se ne reaguje; osetljive informacije upisane u log | Obrada grešaka i logovanje |
+            """));
+
+    private static readonly Lazy<string> ExtendedEn = new(() => Extend(En,
+        wallet: "concurrent transactions.",
+        walletAdd: " In the implementation, wallet locking is performed within the same call to WalletMS that returns the tokens for the transaction.",
+        mechanism: "preventing double-spending from concurrent requests.",
+        mechanismAdd: "\n- **Database access** — the Entity Framework Core `DbContext` is not safe for concurrent use from multiple threads; parallel operations on the same instance are not supported.",
+        api: "are not exposed externally.",
+        apiAdd: " The user's identity is passed on by the Gateway to the services only in the `sub` header; services do not accept identity from the path or the request body. Calls that change state (e.g. wallet locking) are not exposed externally.",
+        row: "| DELETE | `/api/wallets/{address}/lock` | Internal call — releases a wallet lock |",
+        rowAdd: "\n| GET | `/api/wallets/{address}/tokens/{tokenType}` | Internal call — returns the tokens for a transaction and locks the wallet |",
+        next: "## Data Model",
+        standards: """
+            ### Reference Standards and Guidelines
+
+            In addition to the hashing standards in the previous section, the system relies on the following public standards and guidelines.
+
+            | Standard / guideline | What it prescribes | Where it applies in the system |
+            |---|---|---|
+            | Redis, distributed locking pattern | Every resource has its own key and the expiry is set on that key (`SET ... NX PX`); only the key that belongs to the lock owner is released | Wallet locking |
+            | Microsoft, Entity Framework Core | `DbContext` is not safe for concurrent use from multiple threads; parallel operations on the same instance are not supported, and each parallel task uses its own instance | Database access in TransactionMS |
+            | RFC 9110 (HTTP Semantics), section 9.2 | `GET` is a safe method (its semantics are essentially read-only); automatic retry of a request is allowed only for idempotent methods | Route design, retry policies |
+            | RFC 6962 (Certificate Transparency), section 2.1 | Merkle tree: an unpaired node is not duplicated, and the left subtree is always full | Merkle root and validation path |
+            | OWASP API Security Top 10 (2023) | API1 object level authorization, API3 object property level authorization, API4 unrestricted resource consumption, API5 function level authorization | API Gateway and services |
+            | OWASP Logging Cheat Sheet, ASVS V7 | Log security-relevant events, including input validation failures; do not log sensitive data in plain text | Audit trail (NF6) |
+            | CWE-390, CWE-532 | An error condition that is detected but not acted on; sensitive information written to a log | Error handling and logging |
+            """));
+
+    /// <summary>
+    /// Applies the six insertions to one language of the documentation. Each anchor must occur exactly once, otherwise
+    /// the documentation was edited and this variant has to be revisited (a unit test builds both languages).
+    /// </summary>
+    private static string Extend(string text, string wallet, string walletAdd, string mechanism, string mechanismAdd,
+        string api, string apiAdd, string row, string rowAdd, string next, string standards)
+    {
+        var nl = text.Contains("\r\n") ? "\r\n" : "\n";
+        string Fix(string s) => nl == "\n" ? s : s.Replace("\n", nl);
+
+        string InsertAfter(string t, string anchor, string add)
+        {
+            var i = t.IndexOf(anchor, StringComparison.Ordinal);
+            if (i < 0 || t.IndexOf(anchor, i + anchor.Length, StringComparison.Ordinal) >= 0)
+                throw new InvalidOperationException($"Documentation anchor must occur exactly once: {anchor}");
+            return t.Insert(i + anchor.Length, Fix(add));
+        }
+
+        text = InsertAfter(text, wallet, walletAdd);
+        text = InsertAfter(text, mechanism, mechanismAdd);
+        text = InsertAfter(text, api, apiAdd);
+        text = InsertAfter(text, row, rowAdd);
+
+        var n = text.IndexOf(next, StringComparison.Ordinal);
+        if (n < 0 || text.IndexOf(next, n + next.Length, StringComparison.Ordinal) >= 0)
+            throw new InvalidOperationException($"Documentation anchor must occur exactly once: {next}");
+        return text.Insert(n, Fix(standards) + nl + nl);
+    }
+
     private const string Sr = """
         # Tehnička dokumentacija — Sistem za tokenizaciju zatvorenog platnog sistema
 

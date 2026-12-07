@@ -1,0 +1,9 @@
+{
+  "number": 14,
+  "title": "Dodavanje logovanja u TransactionService.",
+  "body": "**_Kontekst i problem:_** `TransactionService` ne beleži nikakve informacije o tome šta se dešava tokom kreiranja transakcije. Kada transakcija ne prođe, u logovima nema traga o tome gde je zahtev stao, što otežava analizu problema.\n\n**_Opis promena:_** U `TransactionService` je ubrizgan `ILogger` i dodato je logovanje tri ključna događaja: kreiranje transakcije (identifikator, tip tokena, iznos), dodavanje u pool i neuspešan odgovor WalletApi pri dohvatanju tokena (status kod i tip tokena).\n\n**_Tehnički detalji:_** Koriste se strukturirani parametri (`{TransactionId}`, `{Amount}`...) radi lakšeg pretraživanja. Nivoi: `Information` za kreiranje, `Debug` za pool, `Warning` za neuspešan poziv. Isti oblik poruke logovan je i na ulazu u sva tri endpointa kontrolera (payment, deposit, withdraw). Ne loguju se podaci o tokenu, ni adrese novčanika.\n\n**_Validacija_**: Projekat se uspešno kompajlira.\n\n**_Benefiti_**: Lakše praćenje toka transakcije i dijagnostika grešaka.\n\n**_Fleksibilnost_**: Nivoi logovanja se podešavaju kroz standardnu konfiguraciju.\n",
+  "head": "f/task014",
+  "headSha": "9d13e602df2537d624b6fc895bd9ac14ae75346a",
+  "base": "master",
+  "savedAt": "2026-12-01T20:33:36.981Z"
+}

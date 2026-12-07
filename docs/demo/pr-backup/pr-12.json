@@ -1,0 +1,9 @@
+{
+  "number": 12,
+  "title": "Istorija transakcija sa paginacijom.",
+  "body": "**_Kontekst i problem:_** Korisnici trenutno nemaju način da vide svoje ranije transakcije. Svi podaci postoje u tabeli `Transactions`, ali ih nijedan endpoint ne izlaže.\n\n**_Opis promena:_** Dodat je endpoint `GET api/transaction/history/{address}` koji vraća transakcije koje je inicirao zadati nalog, sortirane od najnovije, sa paginacijom (`page`, `pageSize`, podrazumevano 1 i 20). Endpoint je izložen i kroz API Gateway, uz politiku `authenticated`.\n\n**_Tehnički detalji:_** Dodata je metoda `GetTransactionHistory` u `ITransactionService` i `TransactionService`, kao i nova ruta `transaction-history-route` u YARP konfiguraciji. Rezultat se vraća kao postojeći `Transaction` model.\n\n**_Validacija_**: Projekti TransactionApi i APIGateway se uspešno kompajliraju.\n\n**_Benefiti_**: Korisnici mogu da pregledaju svoju istoriju bez direktnog pristupa bazi.\n\n**_Fleksibilnost_**: Metoda je spremna da se proširi filtriranjem po periodu ili tipu transakcije.\n",
+  "head": "f/task012",
+  "headSha": "40419cc5634ad18a2c5b5442f698bdd1491ab967",
+  "base": "master",
+  "savedAt": "2026-12-01T20:33:36.211Z"
+}

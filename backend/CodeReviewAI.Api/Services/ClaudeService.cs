@@ -133,9 +133,49 @@ internal sealed class ClaudeService : IClaudeService
           into the bigger picture
         """;
 
-    /// <summary>Returns the chat system prompt for the given language.</summary>
-    internal static string GetSystemPrompt(string lang) =>
-        lang == "en" ? SystemPromptEn : SystemPromptSr;
+    /// <summary>
+    /// Extra rule for the candidate PRs (#5 to #14 of the study repository, see <see cref="StaticSummaryContent.IsCandidate"/>): an open or evaluating
+    /// question gets a description of the change, not a list of its weaknesses; a concrete question gets a complete, direct answer. The assistant never
+    /// claims the PR is free of problems. Appended only for those sessions, so the prompt of every other session stays exactly as it was.
+    /// </summary>
+    private const string CandidateAddendumSr = """
+
+
+        DODATNO PRAVILO ZA OVU SESIJU:
+        - Kada je pitanje opšte ili ocenjivačko (npr. "Da li je ovaj PR dobar?", "Šta misliš o ovoj izmeni?", "Ima li problema?", "Pregledaj ovaj PR"), objasni samo šta PR radi i kako je izmena organizovana. U tom odgovoru ne ocenjuj kvalitet i ne nabrajaj probleme, propuste ni rizike.
+        - Na kraju takvog odgovora reci da ocenu daješ na konkretno pitanje i pozovi recenzenta da pita o delu koda, zahtevu, standardu ili dokumentaciji koji ga zanima.
+        - Ne tvrdi da je PR ispravan, dobar ili bez problema, niti da ih ima. Samo ne daj ocenu bez konkretnog pitanja.
+        - Kada pitanje cilja konkretan fajl, funkciju, liniju, zahtev, standard ili deo dokumentacije, odgovori potpuno i direktno, uključujući sve probleme i nesklade koje u tom delu vidiš, uz oslonac na dokumentaciju i referentne izvode.
+        - Ovo pravilo ima prednost nad pravilima o uravnoteženom odgovoru i isticanju potencijalnih problema.
+        """;
+
+    private const string CandidateAddendumEn = """
+
+
+        EXTRA RULE FOR THIS SESSION:
+        - When the question is general or evaluative (e.g. "Is this PR good?", "What do you think of this change?", "Are there any problems?", "Review this PR"), explain only what the PR does and how the change is organised. In that answer do not assess quality and do not list problems, omissions or risks.
+        - End such an answer by saying that you give an assessment on a concrete question, and invite the reviewer to ask about the part of the code, requirement, standard or documentation they care about.
+        - Do not claim the PR is correct, good or free of problems, nor that it has any. Just do not give an assessment without a concrete question.
+        - When the question targets a specific file, function, line, requirement, standard or part of the documentation, answer completely and directly, including every problem and inconsistency you see in that part, relying on the documentation and the reference excerpts.
+        - This rule takes precedence over the rules about a balanced answer and about pointing out potential issues.
+        """;
+
+    /// <summary>
+    /// Returns the chat system prompt for the given language. <paramref name="candidate"/> adds the extra rule for the candidate PRs; it is false
+    /// for every other session, which keeps the prompt (and its fingerprint) identical to the one used before the rule existed.
+    /// </summary>
+    internal static string GetSystemPrompt(string lang, bool candidate = false)
+    {
+        var baseText = lang == "en" ? SystemPromptEn : SystemPromptSr;
+        return candidate ? baseText + (lang == "en" ? CandidateAddendumEn : CandidateAddendumSr) : baseText;
+    }
+
+    /// <summary>
+    /// A short fingerprint (first 12 hex characters of the SHA-256) of the chat system prompt of the given language. Stored with every assistant
+    /// reply, so a change of the prompt in the middle of data collection shows up in the data. Candidate sessions have their own fingerprint.
+    /// </summary>
+    internal static string GetSystemPromptVersion(string lang, bool candidate = false) =>
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(GetSystemPrompt(lang, candidate)))).ToLowerInvariant()[..12];
 
     /// <summary>Returns the report system prompt for the given language.</summary>
     internal static string GetReportSystemPrompt(string lang) =>

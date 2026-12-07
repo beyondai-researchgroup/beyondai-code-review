@@ -36,6 +36,7 @@ internal static class ReviewSessionEndpoints
         group.MapPost("/{sessionId}/decision", SubmitDecision);
         group.MapPost("/{sessionId}/hybrid/section-event", RecordHybridSectionEvent);
         group.MapPost("/{sessionId}/activity-log", RecordActivity);
+        group.MapPost("/{sessionId}/review-opened", RecordReviewOpened);
         group.MapDelete("/{sessionId}", DeleteSession);
 
         return app;
@@ -91,6 +92,7 @@ internal static class ReviewSessionEndpoints
             session.GitHubToken = body.GitHubToken;
             session.Owner = body.Owner;
             session.Repo = body.Repo;
+            session.PrNumber = body.PrNumber;
             session.Mode = body.ReviewMode;
             session.LastActivityAt = DateTime.UtcNow;
             await sessions.UpdateSessionAsync(session);
@@ -250,12 +252,12 @@ internal static class ReviewSessionEndpoints
                 // was last generated for this session (null if nothing yet — block just omitted).
                 string? hybridDocContent = session.Mode == ReviewMode.Hybrid
                     ? (config.GetValue<bool>("Session:UseStaticReport")
-                        ? StaticReportContent.Get(body.Lang)
+                        ? StaticReportContent.Get(body.Lang, session.Owner, session.PrNumber)
                         : session.GeneratedReport)
                     : null;
 
                 // Build messages before mutating history to avoid duplicating the current question.
-                apiMessages = contextManager.BuildMessages(session.PrContext, session.History, body.Message, session.RepoContext, session.DocsContent, body.Lang, hybridDocContent);
+                apiMessages = contextManager.BuildMessages(session.PrContext, session.History, body.Message, session.RepoContext, session.DocsContent, body.Lang, hybridDocContent, StaticReferenceContent.Get(session.Owner, session.PrNumber));
 
                 // Persist the user turn immediately so it survives a mid-stream disconnect.
                 session.History.Add(userMessage);
@@ -290,9 +292,10 @@ internal static class ReviewSessionEndpoints
 
         var fullResponse = new StringBuilder();
         var aiResponseStartedAt = DateTime.UtcNow;
+        var isCandidate = StaticSummaryContent.IsCandidate(session.Owner, session.PrNumber);
         try
         {
-            await foreach (var chunk in claude.StreamResponseAsync(apiMessages, ct, ClaudeService.GetSystemPrompt(body.Lang)))
+            await foreach (var chunk in claude.StreamResponseAsync(apiMessages, ct, ClaudeService.GetSystemPrompt(body.Lang, isCandidate)))
             {
                 var payload = JsonSerializer.Serialize(new { text = chunk });
                 await http.Response.WriteAsync($"data: {payload}\n\n", ct);
@@ -327,7 +330,11 @@ internal static class ReviewSessionEndpoints
             {
                 await study.SaveChatMessageAsync(
                     session.ParticipantId, session.StudySessionId.Value, "assistant", fullResponse.ToString(),
-                    CancellationToken.None);
+                    CancellationToken.None,
+                    new ChatMessageMeta(
+                        config["Anthropic:Model"] ?? "claude-sonnet-4-6",
+                        ClaudeService.GetSystemPromptVersion(body.Lang, isCandidate),
+                        (int)(DateTime.UtcNow - aiResponseStartedAt).TotalMilliseconds));
             }
 
             if (fullResponse.Length > 0)
@@ -455,7 +462,7 @@ internal static class ReviewSessionEndpoints
         // in configuration to restore live report generation.
         if (config.GetValue<bool>("Session:UseStaticReport"))
         {
-            var staticDoc = StaticReportContent.Get(lang ?? "sr");
+            var staticDoc = StaticReportContent.Get(lang ?? "sr", session.Owner, session.PrNumber);
             var staticPayload = JsonSerializer.Serialize(new { text = staticDoc });
             await http.Response.WriteAsync($"data: {staticPayload}\n\n", ct);
             await http.Response.WriteAsync("data: [DONE]\n\n", ct);
@@ -553,7 +560,8 @@ internal static class ReviewSessionEndpoints
         ISessionService sessions,
         IStudyService study,
         IEegControlService eeg,
-        IActivityLogService activityLog)
+        IActivityLogService activityLog,
+        IProtocolEngineNotifier engine)
     {
         var session = await sessions.GetSessionAsync(sessionId);
         if (session is null)
@@ -611,13 +619,42 @@ internal static class ReviewSessionEndpoints
         // raw participant id/session number in the redirect URL — null for a test participant
         // (no personal link to speak of; the frontend falls back to the legacy query-param shape)
         // and best-effort null on any DB failure (see IssueTlxHandoffTokenAsync).
+        // Reference-review queue: no NASA-TLX follows, so the decision itself finishes the review and no handoff token is issued.
+        // The protocol engine is told so the step completes once the last PR is done.
+        ReviewQueueProgress? queue = null;
+        if (session.ParticipantId is not null && session.StudySessionId is not null)
+        {
+            queue = await study.CompleteQueueReviewAsync(session.ParticipantId, session.StudySessionId.Value, CancellationToken.None);
+            if (queue is not null) await engine.AdvanceAsync(queue.ParticipantGuid, CancellationToken.None);
+        }
+
         string? handoffToken = null;
-        if (!session.IsTestParticipant && session.ParticipantId is not null && session.StudySessionId is not null)
+        if (queue is null && !session.IsTestParticipant && session.ParticipantId is not null && session.StudySessionId is not null)
         {
             handoffToken = await study.IssueTlxHandoffTokenAsync(session.ParticipantId, session.StudySessionId.Value, CancellationToken.None);
         }
 
-        return Results.Ok(new { decision.Decision, decision.Comment, decision.DecidedAt, handoffToken });
+        return Results.Ok(new
+        {
+            decision.Decision, decision.Comment, decision.DecidedAt, handoffToken,
+            queue = queue is null ? null : new { done = queue.Done, total = queue.Total }
+        });
+    }
+
+    // ── POST /api/session/{sessionId}/review-opened ─────────────────────────
+
+    /// <summary>
+    /// Reference-review queue: the PR is now on the participant's screen. Stores that moment (the time to the decision is measured from it) and
+    /// counts the attempt. A no-op for every session that is not a queue review.
+    /// </summary>
+    private static async Task<IResult> RecordReviewOpened(string sessionId, ISessionService sessions, IStudyService study)
+    {
+        var session = await sessions.GetSessionAsync(sessionId);
+        if (session is null)
+            return Results.NotFound(new { error = "Session not found.", detail = sessionId });
+        if (session.ParticipantId is not null && session.StudySessionId is not null)
+            await study.MarkReviewOpenedAsync(session.ParticipantId, session.StudySessionId.Value, CancellationToken.None);
+        return Results.NoContent();
     }
 
     // ── POST /api/session/{sessionId}/hybrid/section-event ──────────────────
@@ -771,7 +808,7 @@ internal static class ReviewSessionEndpoints
         string? shortSummary;
         if (config.GetValue<bool>("Session:UseStaticSummary"))
         {
-            shortSummary = StaticSummaryContent.Get(lang);
+            shortSummary = StaticSummaryContent.Get(lang, owner, prNumber);
         }
         else
         {

@@ -46,6 +46,9 @@ public class ReviewSession
     /// <summary>Repository name, stored when the PR is loaded.</summary>
     public string? Repo { get; set; }
 
+    /// <summary>Pull Request number, stored when the PR is loaded (selects the documentation variant of the candidate PRs).</summary>
+    public int? PrNumber { get; set; }
+
     /// <summary>Ordered conversation history between the user and the AI assistant.</summary>
     public List<ChatMessage> History { get; init; } = [];
 

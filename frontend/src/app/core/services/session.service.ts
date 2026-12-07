@@ -12,6 +12,17 @@ interface SessionCreatedResponse {
   sessionId: string;
 }
 
+/** Reference-review queue: the next PR to review and how far the participant has come. */
+export interface StudyQueueInfo {
+  mode: 'AI' | 'REPORT' | 'HYBRID';
+  /** 1-based position of the PR that is next. */
+  index: number;
+  total: number;
+  done: number;
+  /** This PR was opened before and not finished (the browser was closed): the participant continues it. */
+  interrupted: boolean;
+}
+
 export interface StudyLoginResponse {
   allFinished: boolean;
   consentRequired?: boolean;
@@ -29,11 +40,39 @@ export interface StudyLoginResponse {
   /** Per-app participant timer (2026-09-11) — null when disabled. StartReviewResponse's own copy
    *  is the one actually applied (see study-login.component.ts); this is just shape parity. */
   timerMinutes?: number | null;
+  /** The timer does not stop the participant at zero: it keeps counting into the minus (Research.TimerCodeReviewContinues). */
+  timerContinues?: boolean;
   /** Whether this participant is a fixed, repeatable-use test participant — false/absent for
    *  every real participant, who only ever reached this response via a personal link. */
   isTestParticipant?: boolean;
   /** false = the researcher hides the BeyondAI logo / name from participants of this research. */
   showBranding?: boolean;
+  /** Laboratory design: the researcher has not opened the next session yet. `unlockAt` (ISO) is when the
+   *  minimum gap after the previous session ends, only present while that is still ahead. */
+  waitingForResearcher?: boolean;
+  unlockAt?: string | null;
+  /** Laboratory design: the session is open but its guided baseline (5 phases) has to be recorded first. */
+  baselinePending?: boolean;
+  /** Laboratory design: the baseline is done but the researcher has not let the participant start the review yet. */
+  reviewPending?: boolean;
+  labSession?: boolean;
+  /** Reference-review queue (one person reviews several PRs, each started by themselves). */
+  queue?: StudyQueueInfo | null;
+}
+
+export type BaselinePhaseName = 'EYES_OPEN' | 'EYES_CLOSED' | 'REST' | 'READING' | 'TYPING';
+
+/** The guided baseline of the current laboratory session, as the backend reports it. */
+export interface BaselineStatusResponse {
+  participantId: string;
+  sessionId: number;
+  sessionName: string;
+  order: BaselinePhaseName[];
+  durationSeconds: number;
+  done: boolean;
+  phases: { phase: BaselinePhaseName; startedAt: string; endedAt: string | null; typedChars: number | null }[];
+  /** Present on the status answer: does the research need the EEG device and is it connected now? */
+  eeg?: { required: boolean; connected: boolean };
 }
 
 export interface StartReviewResponse {
@@ -41,6 +80,8 @@ export interface StartReviewResponse {
   summary: PrSummaryResponse;
   /** Per-app participant timer (2026-09-11) — null when disabled. */
   timerMinutes?: number | null;
+  /** The timer does not stop the participant at zero: it keeps counting into the minus (Research.TimerCodeReviewContinues). */
+  timerContinues?: boolean;
 }
 
 interface LoadPrRequest {
@@ -323,6 +364,15 @@ export class SessionService {
     }).catch(() => { /* best-effort, never blocks the participant */ }));
   }
 
+  /**
+   * Reference-review queue: tells the backend the PR is now on screen, so the time to the decision is measured from this moment.
+   * Same fire-and-forget pattern as the activity log; no-op backend-side for any other session.
+   */
+  reviewOpened(sessionId: string): void {
+    this.trackEvent(fetch(`${this.apiUrl}/${sessionId}/review-opened`, { method: 'POST', keepalive: true })
+      .catch(() => { /* best-effort, never blocks the participant */ }));
+  }
+
   /** Event requests (activity log, Hybrid section events) still on their way to the backend. */
   private readonly pendingEvents = new Set<Promise<unknown>>();
 
@@ -359,6 +409,30 @@ export class SessionService {
       `${environment.apiUrl}/study/link-login`,
       { token }
     );
+  }
+
+  /** Where the guided baseline of the participant's current laboratory session stands. */
+  baselineStatus(participantId: string, linkToken: string | null): Observable<BaselineStatusResponse> {
+    return this.http.post<BaselineStatusResponse>(`${environment.apiUrl}/study/baseline/status`, { participantId, linkToken });
+  }
+
+  /** Starts or ends one baseline phase (the backend also writes the EEG marker). `typedChars` goes with the end of the typing phase. */
+  baselinePhase(
+    participantId: string,
+    linkToken: string | null,
+    phase: BaselinePhaseName,
+    action: 'start' | 'end',
+    typedChars: number | null = null
+  ): Observable<BaselineStatusResponse> {
+    return this.http.post<BaselineStatusResponse>(
+      `${environment.apiUrl}/study/baseline/phase`,
+      { participantId, linkToken, phase, action, typedChars }
+    );
+  }
+
+  /** Marks the baseline finished after all five phases ended. */
+  baselineComplete(participantId: string, linkToken: string | null): Observable<BaselineStatusResponse> {
+    return this.http.post<BaselineStatusResponse>(`${environment.apiUrl}/study/baseline/complete`, { participantId, linkToken });
   }
 
   /** Creates a review session preloaded with the configured demo PR in the given mode. `linkToken`
