@@ -4,6 +4,21 @@ Za protokol sa dve review sesije (AI asistent i dokumentacija), baseline pre sva
 aplikacije koje učesnik koristi tokom sesije rade lokalno na tom laptopu. Admin portal i aplikacije koje učesnik radi kod kuće (pristanak, zakazivanje, materijal,
 upitnici) mogu ostati u oblaku.
 
+## Lab dan sa lokalnom bazom (od 2026-12-07, ovako se radi)
+
+Ispitanici kod kuće rade sve online (Neon). Na laptopu sve radi nad **lab bazom** (lokalna kopija jednog istraživanja sa istim ID-jevima), a rezultati idu u Neon tek kad pritisnete dugme.
+
+1. Pokrenite Docker Desktop, pa u folderu `admin-dashboard-andrejkatin`: `npm run lab` (pravi lab bazu ako je nema, preuzme istraživanje 97, pokrene aplikacije i recorder).
+   Ispitanik na drugom uređaju u istoj mreži: `npm run lab -- --lan <IP laptopa>`. Gašenje: `npm run lab:stop`. Drugo istraživanje: `--research <id>`. Logovi: `lab-logs/`.
+2. Pre dolaska ispitanika na stranici **Sesije u laboratoriji** kliknite **Preuzmi sa Neon-a** (da stignu pristanak, termin i upitnici popunjeni u međuvremenu).
+   Sesija se ne otvara dok ispitanik nije popunio demografski upitnik, REI-40 i Big Five.
+3. Posle sesije kliknite **Prenesi u Neon**. Prenosi se samo ono što se u laboratoriji promenilo: stanje sesija, podešavanje instrumenta, odluka, poruke, log, EEG snimak, NASA-TLX, upitnici i završen korak.
+   Ako EEG snimak stigne posle prenosa, dugme se ponovo aktivira.
+4. Preuzimanje je blokirano dok postoji neprenet rezultat. Bez interneta se sve čuva lokalno i prenosi kasnije.
+
+Sa lab servera se **ne šalju mejlovi**; uvoz ispitanika i slanje rade se u online adminu. Komentari i checkliste na terminima eksperimentalnih sesija se ne prenose.
+Posle promene šeme baze: `npm run lab -- --rebuild-db`. Test celog toka bez diranja Neon-a: `node docs/demo/lab-sync-test.mjs`, pa `node docs/demo/ui-lab-sync.mjs`.
+
 ## Šta radi gde
 
 | Deo | Gde | Zašto |

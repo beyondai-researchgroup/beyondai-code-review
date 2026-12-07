@@ -11,12 +11,13 @@ const jwt = createRequire(`${ADMIN_REPO}/package.json`)('jsonwebtoken');
 
 let okN = 0, badN = 0;
 const check = (n, c, x = '') => { c ? okN++ : badN++; console.log(c ? 'PASS' : 'FAIL', n, c ? '' : x); };
-const FORMS = 'http://localhost:4316/api';
+const ADMIN = process.env.ADMIN_API ?? 'http://localhost:4312';
+const FORMS = (process.env.FORMS_API ?? 'http://localhost:4316') + '/api';
 const formsGet = async (url) => { const r = await fetch(FORMS + url); return { status: r.status, json: await r.json().catch(() => null) }; };
 
 async function asRole(role, rid, method, url, body) {
   const t = jwt.sign({ sub: 987654, email: 'viewer@example.test', firstName: 'V', lastName: 'W', isSuperAdmin: false, researchIds: [rid], researchRoles: { [rid]: role } }, JWT_SECRET, { expiresIn: '1h' });
-  const res = await fetch('http://localhost:4312/api/admin' + url, { method, headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch(ADMIN + '/api/admin' + url, { method, headers: { Authorization: 'Bearer ' + t, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   return { status: res.status, json: await res.json().catch(() => null) };
 }
 
@@ -167,7 +168,7 @@ try {
   const agg = (await admin('GET', `/questionnaire-results/${rid}/${ivId}?mode=aggregate`)).json;
   const q1 = agg.items.find((i) => i.itemKey === keys[0]);
   check('the aggregate lists each answer next to who gave it', q1.byParticipant?.length === 3 && q1.byParticipant.some((x) => x.participantId === 'iv02' && x.text === 'iv02 prvi.') && q1.byParticipant.some((x) => x.stepId === a3.id), JSON.stringify(q1.byParticipant));
-  const csvRes = await fetch(`http://localhost:4312/api/admin/questionnaire-results/${rid}/${ivId}/export`, { headers: { Authorization: 'Bearer ' + (await import('./dry-run-helpers.mjs')).token } });
+  const csvRes = await fetch(`${ADMIN}/api/admin/questionnaire-results/${rid}/${ivId}/export`, { headers: { Authorization: 'Bearer ' + (await import('./dry-run-helpers.mjs')).token } });
   const csv = await csvRes.text();
   check('the CSV keeps line breaks and quotes inside the cell', csvRes.status === 200 && csv.includes('"Dobro sam (ispravka).\nDrugi red."') && csv.includes('""puno""'), csv.slice(0, 400));
   const lst = (await admin('GET', `/questionnaire-results/${rid}`)).json.questionnaires.find((q) => q.id === ivId);
@@ -232,6 +233,43 @@ try {
   await admin('POST', `/protocol-progress/${rid2}/participants/lab02/steps/${l3.id}/skip`);
   open = await admin('POST', `/protocol-progress/${rid2}/participants/lab02/review-sessions/4/open`);
   check('skipping the interview lets session 2 open', open.status === 200 && open.json.ok !== false, `${open.status} ${JSON.stringify(open.json)}`);
+
+  // ---- 9. "before session 1" as a step AFTER the lab step (the way to add it to a research whose order is already frozen) ---------------
+  const rid3 = await mkResearch('ZZ interview before-1 test');
+  rids.push(rid3);
+  const iv3 = (await admin('POST', `/questionnaires/${rid3}`, ivBody)).json.id;
+  const sv3 = (await admin('POST', `/questionnaires/${rid3}`, { titleSr: 'Obican', titleEn: 'Plain', items: [{ itemType: 'LIKERT', promptSr: 'Q', promptEn: 'Q', scalePoints: 5 }] })).json.id;
+  const q = (questionnaireId, config) => ({ stepType: 'QUESTIONNAIRE', titleSr: 'Q', titleEn: 'Q', questionnaireId, config, delivery: 'AUTO', delayDays: null });
+  r = await admin('PUT', `/protocol/${rid3}`, { steps: [q(iv3, { afterReviewSession: 0 })] });
+  check('"before session 1" without a lab step before it is refused', r.status === 400 && r.json.error === 'AFTER_REVIEW_INVALID', JSON.stringify(r.json));
+  r = await admin('PUT', `/protocol/${rid3}`, { steps: [q(sv3, { afterReviewSession: 0 })] });
+  check('an ordinary questionnaire drops "before session 1"', r.status === 200 && (await admin('GET', `/protocol/${rid3}`)).json.steps[0].config.afterReviewSession === undefined, JSON.stringify(r.json));
+  r = await admin('PUT', `/protocol/${rid3}`, { steps: [{ stepType: 'SLOT_BOOKING', titleSr: 'B', titleEn: 'B', config: { distribution: 'PERSONAL', afterReviewSession: 0 }, delivery: 'AUTO' }] });
+  check('a booking step cannot say "before session 1"', r.status === 400, JSON.stringify(r.json));
+  r = await admin('PUT', `/protocol/${rid3}`, { steps: [] });
+  psql(`DELETE FROM "ResearchProtocolStep" WHERE "ResearchId" = ${rid3}`);
+  psql(`INSERT INTO "ResearchProtocolStep" ("ResearchId","SortOrder","StepType","TitleSr","TitleEn","QuestionnaireId","Config","Delivery") VALUES
+    (${rid3},0,'EXPERIMENT','Laboratorija','Laboratory',NULL,'{"taskKind":"CODE_REVIEW","labMode":true,"sequenceByGroup":[],"minGapMinutes":0,"baseline":false}','AUTO'),
+    (${rid3},1,'QUESTIONNAIRE','Razgovor pre sesije 1','Talk before session 1',${iv3},'{"interview": true, "afterReviewSession": 0}','MANUAL')`);
+  const b1 = (await admin('GET', `/protocol/${rid3}`)).json.steps[1];
+  check('the saved step keeps "before session 1"', b1.config.afterReviewSession === 0 && b1.config.interview === true, JSON.stringify(b1));
+  for (const [pid, firstDone] of [['new01', false], ['old01', true]]) {
+    await admin('POST', '/participants/import', { researchId: rid3, participants: [{ participantId: pid, language: 'sr' }], tasks: [] });
+    await admin('POST', `/protocol-progress/${rid3}/participants/${pid}/start`);
+    const g = psql(`SELECT "Guid" FROM "Participant" WHERE "ResearchId" = ${rid3} AND "ParticipantId" = '${pid}'`);
+    // this lab step has no sequences, so the engine cannot start it: mark it as reached, as it is for a real participant
+    psql(`INSERT INTO "ParticipantProtocolStep" ("ParticipantGuid","StepId","Status") SELECT '${g}', "Id", 'SENT' FROM "ResearchProtocolStep" WHERE "ResearchId" = ${rid3} AND "StepType" = 'EXPERIMENT' ON CONFLICT DO NOTHING`);
+    psql(`INSERT INTO "ParticipantSession" ("ResearchId","ParticipantId","ParticipantGuid","SessionId","IsFinished","SequenceOrder") VALUES (${rid3},'${pid}','${g}',3,${firstDone},1),(${rid3},'${pid}','${g}',4,FALSE,2)`);
+  }
+  tl = (await admin('GET', `/protocol-progress/${rid3}/participants/new01`)).json;
+  check('the conversation is the first part of the lab course', tl.lab?.subSteps?.[0]?.key === 'INTERVIEW' && tl.lab.subSteps[0].stepId === b1.id, JSON.stringify((tl.lab?.subSteps ?? []).map((s) => s.key)));
+  open = await admin('POST', `/protocol-progress/${rid3}/participants/new01/review-sessions/3/open`);
+  check('session 1 waits for the conversation', open.status === 409 && open.json.missing?.some((m) => m.titleSr === 'Razgovor pre sesije 1'), `${open.status} ${JSON.stringify(open.json)}`);
+  const typed = await admin('PUT', `/protocol-progress/${rid3}/participants/new01/steps/${b1.id}/interview`, { answers: {}, complete: true });
+  open = await admin('POST', `/protocol-progress/${rid3}/participants/new01/review-sessions/3/open`);
+  check('after it is finished session 1 opens', typed.status === 200 && open.status === 200 && open.json.ok !== false, `${typed.status} / ${open.status} ${JSON.stringify(open.json)}`);
+  open = await admin('POST', `/protocol-progress/${rid3}/participants/old01/review-sessions/4/open`);
+  check('somebody already past session 1 is not held back at session 2', open.status === 200 && open.json.ok !== false, `${open.status} ${JSON.stringify(open.json)}`);
 } finally {
   for (const rid of rids) {
     for (const pid of psql(`SELECT "ParticipantId" FROM "Participant" WHERE "ResearchId" = ${rid}`).split('\n').filter(Boolean)) purgeParticipant(rid, pid);

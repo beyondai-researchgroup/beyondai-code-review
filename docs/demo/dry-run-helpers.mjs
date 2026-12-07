@@ -10,7 +10,7 @@ export const token = jwt.sign({ sub: 1, email: 'katin.andrej96@gmail.com', first
 export const engineSecret = env.PROTOCOL_ENGINE_SECRET;
 
 export async function admin(method, url, body) {
-  const res = await fetch('http://localhost:4312/api/admin' + url, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
+  const res = await fetch((process.env.ADMIN_API ?? 'http://localhost:4312') + '/api/admin' + url, { method, headers: { Authorization: 'Bearer ' + token, 'Content-Type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
   const text = await res.text();
   let json; try { json = JSON.parse(text); } catch { json = text; }
   return { status: res.status, json };
