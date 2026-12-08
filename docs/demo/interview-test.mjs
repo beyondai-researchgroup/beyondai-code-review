@@ -43,16 +43,16 @@ try {
   const ivId = r.json.id;
   let det = (await admin('GET', `/questionnaires/${rid}/${ivId}`)).json;
   check('it reads back as INTERVIEW with nothing required', det.kind === 'INTERVIEW' && det.items.every((i) => i.required === false), JSON.stringify(det.items.map((i) => i.required)));
-  r = await admin('POST', `/questionnaires/${rid}`, { ...ivBody, items: [...ivBody.items, { itemType: 'LIKERT', promptSr: 'x', promptEn: 'x', scalePoints: 5 }] });
-  check('an interview with a Likert item is refused', r.status === 400, JSON.stringify(r.json));
+  r = await admin('POST', `/questionnaires/${rid}`, { ...ivBody, items: [...ivBody.items, { itemType: 'NUMBER', promptSr: 'x', promptEn: 'x' }] });
+  check('an interview with a number item is refused', r.status === 400, JSON.stringify(r.json));
   r = await admin('POST', `/questionnaires/${rid}`, { ...ivBody, items: [{ itemType: 'HEADING', promptSr: 'a', promptEn: 'a' }] });
   check('an interview with no question is refused', r.status === 400, JSON.stringify(r.json));
   r = await admin('POST', `/questionnaires/${rid}`, { titleSr: 'Obican', titleEn: 'Plain', items: [{ itemType: 'LIKERT', promptSr: 'Q', promptEn: 'Q', scalePoints: 5 }] });
   const svId = r.json.id;
   const sv = (await admin('GET', `/questionnaires/${rid}/${svId}`)).json;
   check('a questionnaire without a kind stays a SURVEY', sv.kind === 'SURVEY');
-  r = await admin('PUT', `/questionnaires/${rid}/${svId}`, { titleSr: 'Obican', titleEn: 'Plain', kind: 'INTERVIEW', items: sv.items });
-  check('turning a Likert survey into an interview is refused (items)', r.status === 400, JSON.stringify(r.json));
+  r = await admin('PUT', `/questionnaires/${rid}/${svId}`, { titleSr: 'Obican', titleEn: 'Plain', kind: 'INTERVIEW', items: [{ itemType: 'NUMBER', promptSr: 'Q', promptEn: 'Q' }] });
+  check('turning a survey into an interview with a number item is refused', r.status === 400, JSON.stringify(r.json));
   const list = (await admin('GET', `/questionnaires/${rid}`)).json.questionnaires;
   check('the list carries the kind', list.find((q) => q.id === ivId)?.kind === 'INTERVIEW' && list.find((q) => q.id === svId)?.kind === 'SURVEY');
 
@@ -270,6 +270,65 @@ try {
   check('after it is finished session 1 opens', typed.status === 200 && open.status === 200 && open.json.ok !== false, `${typed.status} / ${open.status} ${JSON.stringify(open.json)}`);
   open = await admin('POST', `/protocol-progress/${rid3}/participants/old01/review-sessions/4/open`);
   check('somebody already past session 1 is not held back at session 2', open.status === 200 && open.json.ok !== false, `${open.status} ${JSON.stringify(open.json)}`);
+
+  // ---- 10. scale and choice questions, and ticking the interview off by hand ---------------------------------------------------------------
+  const rid4 = await mkResearch('ZZ interview scales test');
+  rids.push(rid4);
+  const yesNo = [{ labelSr: 'Da', labelEn: 'Yes' }, { labelSr: 'Ne', labelEn: 'No' }, { labelSr: 'Drugo', labelEn: 'Other', isOther: true }];
+  r = await admin('POST', `/questionnaires/${rid4}`, { titleSr: 'Skale', titleEn: 'Scales', kind: 'INTERVIEW', items: [
+    { itemType: 'LIKERT', promptSr: 'Pospanost', promptEn: 'Sleepiness', scalePoints: 9, scaleLabels: { minSr: 'budan', maxSr: 'pospan', minEn: 'alert', maxEn: 'sleepy' }, required: true },
+    { itemType: 'SINGLE_CHOICE', promptSr: 'Kafa?', promptEn: 'Coffee?', options: yesNo },
+    { itemType: 'TEXT', promptSr: 'San', promptEn: 'Sleep' },
+  ] });
+  check('an interview with a scale, a choice and a text question is created', r.status === 201, JSON.stringify(r.json));
+  const iv4 = r.json.id;
+  psql(`INSERT INTO "ResearchProtocolStep" ("ResearchId","SortOrder","StepType","TitleSr","TitleEn","QuestionnaireId","Config","Delivery") VALUES
+    (${rid4},0,'EXPERIMENT','Laboratorija','Laboratory',NULL,'{"taskKind":"CODE_REVIEW","labMode":true,"sequenceByGroup":[],"minGapMinutes":0,"baseline":false}','AUTO'),
+    (${rid4},1,'QUESTIONNAIRE','Intervju pre sesije','Pre-session interview',${iv4},'{"interview": true, "afterReviewSession": 0}','MANUAL')`);
+  const s4 = (await admin('GET', `/protocol/${rid4}`)).json.steps[1];
+  for (const pid of ['sc01', 'sc02']) {
+    await admin('POST', '/participants/import', { researchId: rid4, participants: [{ participantId: pid, language: 'sr' }], tasks: [] });
+    await admin('POST', `/protocol-progress/${rid4}/participants/${pid}/start`);
+    const g = psql(`SELECT "Guid" FROM "Participant" WHERE "ResearchId" = ${rid4} AND "ParticipantId" = '${pid}'`);
+    psql(`INSERT INTO "ParticipantProtocolStep" ("ParticipantGuid","StepId","Status") SELECT '${g}', "Id", 'SENT' FROM "ResearchProtocolStep" WHERE "ResearchId" = ${rid4} AND "StepType" = 'EXPERIMENT' ON CONFLICT DO NOTHING`);
+    psql(`INSERT INTO "ParticipantSession" ("ResearchId","ParticipantId","ParticipantGuid","SessionId","IsFinished","SequenceOrder") VALUES (${rid4},'${pid}','${g}',3,FALSE,1),(${rid4},'${pid}','${g}',4,FALSE,2)`);
+  }
+  const ivUrl = (pid) => `/protocol-progress/${rid4}/participants/${pid}/steps/${s4.id}/interview`;
+  let d4 = (await admin('GET', ivUrl('sc01'))).json;
+  const [scale, choice, text] = d4.items;
+  const [, noKey, otherKey] = choice.options.map((o) => o.key);
+  check('the interview document carries the scale and the options', scale.scalePoints === 9 && scale.scaleLabels.maxSr === 'pospan' && choice.options.length === 3, JSON.stringify(d4.items));
+  for (const [label, answers] of [
+    ['a scale number above the scale', { [scale.itemKey]: 10 }], ['a scale number as text', { [scale.itemKey]: '5' }], ['half a point', { [scale.itemKey]: 4.5 }],
+    ['an unknown option', { [choice.itemKey]: 'maybe' }], ['a number for a text question', { [text.itemKey]: 7 }],
+  ]) {
+    const bad = await admin('PUT', ivUrl('sc01'), { answers, complete: false });
+    check(`refused: ${label}`, bad.status === 400, `${bad.status} ${JSON.stringify(bad.json)}`);
+  }
+  let w = await admin('PUT', ivUrl('sc01'), { answers: { [scale.itemKey]: 7, [choice.itemKey]: { value: otherKey, otherText: ' čaj ' }, [text.itemKey]: 'Loše.' }, complete: false });
+  d4 = (await admin('GET', ivUrl('sc01'))).json;
+  check('a scale number, an "other" option and text read back', w.status === 200 && d4.answers[scale.itemKey] === 7 && d4.answers[choice.itemKey].value === otherKey && d4.answers[choice.itemKey].otherText === 'čaj' && d4.answers[text.itemKey] === 'Loše.', JSON.stringify(d4.answers));
+  w = await admin('PUT', ivUrl('sc01'), { answers: { [scale.itemKey]: 3, [choice.itemKey]: noKey }, complete: true });
+  const res4 = (await admin('GET', `/questionnaire-results/${rid4}/${iv4}`)).json;
+  const row = res4.responses[0];
+  check('the finished interview is in the results in the usual shape', w.status === 200 && res4.responses.length === 1 && row.answers[scale.itemKey].value === 3 && row.answers[choice.itemKey].value === noKey, JSON.stringify(res4.responses));
+  const csv4 = await (await fetch(`${ADMIN}/api/admin/questionnaire-results/${rid4}/${iv4}/export`, { headers: { Authorization: 'Bearer ' + (await import('./dry-run-helpers.mjs')).token } })).text();
+  check('the CSV shows the number and the option label', /(^|,)3(,|\r?$)/m.test(csv4) && csv4.includes('Ne'), csv4);
+
+  open = await admin('POST', `/protocol-progress/${rid4}/participants/sc02/review-sessions/3/open`);
+  check('session 1 waits for the second participant\'s interview', open.status === 409 && open.json.error === 'PREREQUISITES_MISSING', `${open.status} ${JSON.stringify(open.json)}`);
+  const viewerTick = await asRole('VIEWER', rid4, 'POST', `/protocol-progress/${rid4}/participants/sc02/steps/${s4.id}/complete`);
+  check('a viewer cannot tick it off', viewerTick.status === 403, String(viewerTick.status));
+  await admin('PUT', ivUrl('sc02'), { answers: { [scale.itemKey]: 2 }, complete: false });
+  const tick = await admin('POST', `/protocol-progress/${rid4}/participants/sc02/steps/${s4.id}/complete`);
+  open = await admin('POST', `/protocol-progress/${rid4}/participants/sc02/review-sessions/3/open`);
+  check('ticked off by hand, the interview no longer holds the session back', tick.status === 200 && open.status === 200 && open.json.ok !== false, `${tick.status} / ${open.status} ${JSON.stringify(open.json)}`);
+  d4 = (await admin('GET', ivUrl('sc02'))).json;
+  check('the notes typed before stay as a draft', d4.status === 'COMPLETED' && d4.isDraft === true && d4.answers[scale.itemKey] === 2, JSON.stringify(d4));
+  await admin('PUT', ivUrl('sc02'), { answers: { [scale.itemKey]: 2, [text.itemKey]: 'Dobro.' }, complete: false });
+  check('notes can be added after ticking, the step stays done', (await admin('GET', ivUrl('sc02'))).json.status === 'COMPLETED');
+  await admin('PUT', ivUrl('sc02'), { answers: { [scale.itemKey]: 2, [text.itemKey]: 'Dobro.' }, complete: true });
+  check('finished later, they join the results', (await admin('GET', `/questionnaire-results/${rid4}/${iv4}`)).json.responses.length === 2);
 } finally {
   for (const rid of rids) {
     for (const pid of psql(`SELECT "ParticipantId" FROM "Participant" WHERE "ResearchId" = ${rid}`).split('\n').filter(Boolean)) purgeParticipant(rid, pid);
