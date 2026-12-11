@@ -36,7 +36,7 @@ Pravi istraživanje, grupu „Demo“, dva PR-a (Sesija 1 AI režim (u kodu Hybr
 3. Posle potvrde → jedan mejl sa tri sekcije: **Uvodni materijal** (video i PDF na jednoj stranici), **NASA-TLX** za Intro sesiju i **tri upitnika**
    (demografski, Upitnik 1, Upitnik 2). Upitnici ne zaustavljaju tok, ali moraju biti popunjeni pre sesije.
 4. Kad je uvodni materijal pogledan i NASA-TLX popunjen → mejl sa linkom ka Code Review aplikaciji (ona čeka na početnom ekranu).
-5. Admin: **Sesije u laboratoriji** (ili stranica učesnika) → **Otvori sesiju** (odbija se dok nešto od prethodnog nedostaje) → učesnik radi baseline (~5 min)
+5. Admin: **Sesije u laboratoriji** (ili stranica učesnika) → **Otvori sesiju** (odbija se dok nešto od prethodnog nedostaje) → učesnik prvo prolazi proveru signala (dve glave, vi kliknete „Nastavi“ na njegovom ekranu; na početku dana i pre Sesije 2), pa podešavanje instrumenta (4:30, pauza 30 s)
    → kad je gotovo **Pusti na review**.
 6. Sesija 1 (AI režim) → odluka → NASA-TLX → post-session upitnik → odmah booking Sesije 2 (razmak 120 min) → zahvalnica.
 

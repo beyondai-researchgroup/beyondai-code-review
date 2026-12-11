@@ -7,12 +7,14 @@ import {
   ElementRef,
   AfterViewChecked,
   OnInit,
+  OnDestroy,
   inject,
   Output,
   EventEmitter
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { MarkdownModule } from 'ngx-markdown';
+import type { Subscription } from 'rxjs';
 import { SessionService } from '../../core/services/session.service';
 import { I18nService } from '../../core/services/i18n.service';
 import { ChatMessage } from '../../core/models/chat-message.model';
@@ -30,7 +32,7 @@ const EXTENSION_TO_LANGUAGE: Record<string, string> = {
   templateUrl: './chat.component.html',
   styleUrl: './chat.component.scss'
 })
-export class ChatComponent implements OnInit, AfterViewChecked {
+export class ChatComponent implements OnInit, AfterViewChecked, OnDestroy {
   readonly sessionId = input.required<string>();
 
   /**
@@ -75,20 +77,49 @@ export class ChatComponent implements OnInit, AfterViewChecked {
     this.inputText().length > this.maxMessageLength
   );
 
-  @ViewChild('messagesEnd') private messagesEnd!: ElementRef<HTMLDivElement>;
+  @ViewChild('messagesArea') private messagesArea?: ElementRef<HTMLDivElement>;
   @ViewChild('messageInput') private messageInput?: ElementRef<HTMLTextAreaElement>;
 
   private shouldScrollToBottom = false;
+  /**
+   * Follow the reply while it is being written. Switched off as soon as the participant scrolls up (to read the start of a long reply),
+   * and back on only when they come back near the bottom or send a new message; the stream never pulls them down against their will.
+   */
+  private autoScroll = true;
+  private static readonly NEAR_BOTTOM_PX = 80;
+
+  /** The running reply, so "Stop" can cut it off (unsubscribing aborts the request). */
+  private streamSub: Subscription | null = null;
 
   ngOnInit(): void {
-    this.suggestions.set(this.t().chips.slice(0, 4));
+    this.suggestions.set(this.t().chips.slice(0, 2));
   }
 
   ngAfterViewChecked(): void {
-    if (this.shouldScrollToBottom) {
-      this.messagesEnd?.nativeElement.scrollIntoView({ behavior: 'smooth' });
-      this.shouldScrollToBottom = false;
+    if (this.shouldScrollToBottom && this.autoScroll) {
+      const area = this.messagesArea?.nativeElement;
+      // Set directly instead of a smooth scroll: a smooth scroll is restarted by every streamed chunk and fights the participant's own scrolling.
+      if (area) area.scrollTop = area.scrollHeight;
     }
+    this.shouldScrollToBottom = false;
+  }
+
+  ngOnDestroy(): void {
+    // A chat that is closed (Hybrid mode) must not keep streaming into nothing.
+    this.streamSub?.unsubscribe();
+    this.streamSub = null;
+  }
+
+  /** Called on every scroll of the messages area: following the reply continues only while the participant is at the bottom. */
+  onMessagesScroll(): void {
+    const area = this.messagesArea?.nativeElement;
+    if (!area) return;
+    this.autoScroll = area.scrollHeight - area.scrollTop - area.clientHeight < ChatComponent.NEAR_BOTTOM_PX;
+  }
+
+  /** The wheel turned upwards: stop following at once, without waiting for the scroll event. */
+  onMessagesWheel(event: WheelEvent): void {
+    if (event.deltaY < 0) this.autoScroll = false;
   }
 
   /** Intercepts clicks on a documentation-section link ([label](#section-N)) in a rendered AI
@@ -128,6 +159,7 @@ export class ChatComponent implements OnInit, AfterViewChecked {
     const userMsg: ChatMessage = { role: 'user', content: text, timestamp: new Date() };
     this.messages.update(msgs => [...msgs, userMsg]);
     this.inputText.set('');
+    this.autoScroll = true;
     this.shouldScrollToBottom = true;
 
     const aiMsg: ChatMessage = { role: 'assistant', content: '', timestamp: new Date() };
@@ -135,7 +167,7 @@ export class ChatComponent implements OnInit, AfterViewChecked {
 
     this.streaming.set(true);
 
-    this.sessionService.streamChat(this.sessionId(), text).subscribe({
+    this.streamSub = this.sessionService.streamChat(this.sessionId(), text).subscribe({
       next: chunk => {
         this.messages.update(msgs => {
           const copy = [...msgs];
@@ -147,6 +179,7 @@ export class ChatComponent implements OnInit, AfterViewChecked {
       },
       error: () => {
         this.streaming.set(false);
+        this.streamSub = null;
         this.messages.update(msgs => {
           const copy = [...msgs];
           const last = copy[copy.length - 1];
@@ -159,10 +192,39 @@ export class ChatComponent implements OnInit, AfterViewChecked {
       },
       complete: () => {
         this.streaming.set(false);
+        this.streamSub = null;
         this.shouldScrollToBottom = true;
         this.refreshSuggestions();
       }
     });
+  }
+
+  /**
+   * "Stop": cuts the running reply off so the participant can write a new message. Unsubscribing aborts the request; the backend keeps
+   * what was already written (marked as stopped) or, when nothing arrived yet, drops the question again, so the same happens here.
+   */
+  stop(): void {
+    if (!this.streaming() || !this.streamSub) return;
+    this.streamSub.unsubscribe();
+    this.streamSub = null;
+    this.streaming.set(false);
+    this.shouldScrollToBottom = false;
+
+    const msgs = this.messages();
+    const last = msgs[msgs.length - 1];
+    if (last?.role === 'assistant' && !last.content) {
+      // Nothing was written yet: remove the empty bubble and the question, and put the text back for editing.
+      const question = msgs[msgs.length - 2];
+      this.messages.set(msgs.slice(0, question?.role === 'user' ? -2 : -1));
+      if (question?.role === 'user' && !this.inputText()) this.inputText.set(question.content);
+    } else if (last?.role === 'assistant') {
+      this.messages.update(m => {
+        const copy = [...m];
+        copy[copy.length - 1] = { ...last, content: `${last.content}\n\n${this.t().chatStopped}` };
+        return copy;
+      });
+    }
+    setTimeout(() => this.messageInput?.nativeElement.focus());
   }
 
   onEnter(event: KeyboardEvent): void {
@@ -177,7 +239,7 @@ export class ChatComponent implements OnInit, AfterViewChecked {
     this.loadingSuggestions.set(true);
     this.sessionService.getSuggestions(this.sessionId()).subscribe({
       next: items => {
-        if (items.length > 0) this.suggestions.set(items);
+        if (items.length > 0) this.suggestions.set(items.slice(0, 2));
       },
       complete: () => this.loadingSuggestions.set(false),
       error: () => this.loadingSuggestions.set(false)

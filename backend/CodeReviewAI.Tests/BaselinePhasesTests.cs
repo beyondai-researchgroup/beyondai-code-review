@@ -10,7 +10,29 @@ public class BaselinePhasesTests
     {
         Assert.Equal(["EYES_CLOSED", "EYES_OPEN", "REST", "READING", "TYPING"], BaselinePhases.Order);
         Assert.Equal(60, BaselinePhases.DurationSeconds);
-        Assert.True(BaselinePhases.MinSecondsToEnd < BaselinePhases.DurationSeconds);
+        Assert.True(BaselinePhases.MinSecondsToEnd("EYES_OPEN") < BaselinePhases.DurationSeconds);
+    }
+
+    [Fact]
+    public void Rest_LastsHalfAMinute_SoTheBaselineTakesFourAndAHalfMinutes()
+    {
+        BaselinePhases.Configure(null, null);
+        Assert.Equal(30, BaselinePhases.DurationFor("REST"));
+        Assert.Equal(60, BaselinePhases.DurationFor("READING"));
+        Assert.Equal(270, BaselinePhases.Order.Sum(BaselinePhases.DurationFor));
+        Assert.Equal(25, BaselinePhases.MinSecondsToEnd("REST"));
+        Assert.Equal(55, BaselinePhases.MinSecondsToEnd("TYPING"));
+        Assert.Equal(30, BaselinePhases.Durations["REST"]);
+    }
+
+    [Fact]
+    public void Configure_ShortDemoPhasesAlsoCapTheRest()
+    {
+        BaselinePhases.Configure(10, null);
+        Assert.Equal(10, BaselinePhases.DurationFor("REST"));
+        BaselinePhases.Configure(10, 20);
+        Assert.Equal(20, BaselinePhases.DurationFor("REST"));
+        BaselinePhases.Configure(null, null);
     }
 
     [Theory]

@@ -221,6 +221,17 @@
   }
 }
 
+/* "Stop" replaces "Send" while a reply is being written: outlined, so it reads as an interruption and not as the main action. */
+.send-btn--stop {
+  background: transparent;
+  color: var(--text-primary);
+  border: 1px solid var(--border-strong);
+
+  &:hover:not(:disabled) {
+    background: var(--bg-surface-alt);
+  }
+}
+
 .disclaimer-footer {
   padding: 0.5rem 1rem;
   background: var(--disclaimer-bg);

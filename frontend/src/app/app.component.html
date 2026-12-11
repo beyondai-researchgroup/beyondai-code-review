@@ -33,6 +33,7 @@
           [sessionId]="sessionId()!"
           [shortSummary]="prShortSummary()"
           [descriptionActive]="showDescription()"
+          [selected]="selectedFileName()"
           (fileSelected)="onFileSelected($event)"
           (descriptionClicked)="onShowDescription()"
           (finishClicked)="openFinishModal()"
@@ -111,6 +112,11 @@
                   <span>{{ t().hybridChatTitle }}</span>
                   <button
                     type="button"
+                    class="chat-expand-btn"
+                    (click)="toggleChatExpanded()"
+                  >{{ chatExpanded() ? t().chatCollapse : t().chatExpand }}</button>
+                  <button
+                    type="button"
                     (click)="closeHybridChat()"
                     [title]="t().hybridCloseChat"
                   >✕</button>
@@ -143,7 +149,13 @@
         } @else if (reviewMode() === ReviewMode.Report) {
           <app-report-view #reportRef [sessionId]="sessionId()!" [sectioned]="true" />
         } @else {
-          <app-chat #chatRef [sessionId]="sessionId()!" [maxMessages]="isIntroSession() ? 1 : null" />
+          <div class="chat-stack">
+            <div class="chat-stack__header">
+              <span>{{ t().hybridChatTitle }}</span>
+              <button type="button" class="chat-expand-btn" (click)="toggleChatExpanded()">{{ chatExpanded() ? t().chatCollapse : t().chatExpand }}</button>
+            </div>
+            <app-chat #chatRef [sessionId]="sessionId()!" [maxMessages]="isIntroSession() ? 1 : null" />
+          </div>
         }
       </main>
 

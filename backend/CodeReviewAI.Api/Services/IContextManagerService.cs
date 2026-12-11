@@ -59,7 +59,7 @@ public interface IContextManagerService
     List<ApiMessage> BuildReportMessages(PrContext pr, string lang = "sr");
 
     /// <summary>
-    /// Constructs the message list that asks Claude to suggest 4 follow-up questions
+    /// Constructs the message list that asks Claude to suggest the 2 most relevant follow-up questions
     /// based on the PR context and the current conversation history.
     /// Questions already asked by the user are passed so Claude can avoid repeating them.
     /// </summary>
@@ -68,7 +68,7 @@ public interface IContextManagerService
     /// <param name="lang">UI language code (<c>sr</c> or <c>en</c>).</param>
     /// <returns>
     /// An ordered list of <see cref="ApiMessage"/> objects. The expected Claude response
-    /// is a JSON array of exactly 4 question strings.
+    /// is a JSON array of exactly 2 question strings.
     /// </returns>
     List<ApiMessage> BuildSuggestionsMessages(PrContext pr, List<ChatMessage> history, string lang = "sr");
 

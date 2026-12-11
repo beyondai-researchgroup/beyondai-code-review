@@ -40,8 +40,12 @@ export const POST_EXPERIMENT_QUESTIONNAIRE = {
         { labelSr: 'AI alati ne pružaju nikakvu podršku i olakšanje programerima.', labelEn: 'AI tools provide no support or relief for programmers.' },
       ] },
     { itemType: 'TEXT', promptSr: 'Ukratko obrazložite Vaš stav o upotrebi AI alata u programiranju. (nije obavezno)', promptEn: 'Briefly explain your attitude toward the use of AI tools in programming. (optional)', required: false },
-    { itemType: 'TEXT', promptSr: 'Šta bi, po Vašem mišljenju, trebalo poboljšati? (nije obavezno)', promptEn: 'What do you think should be improved? (optional)', required: false },
+    { itemType: 'TEXT', promptSr: 'Šta bi, po Vašem mišljenju, trebalo poboljšati na platformi? (nije obavezno)', promptEn: 'What do you think should be improved on the platform? (optional)', required: false },
     { itemType: 'TEXT', promptSr: 'Dodatni komentari (nije obavezno)', promptEn: 'Additional comments (optional)', required: false },
+    // A single checkbox (a multiple-choice item with one option). The answer is stored with the participant's response, so the researchers know
+    // whom to tell about the results once the whole study is finished (nothing is sent now).
+    { itemType: 'MULTI_CHOICE', promptSr: 'Obaveštenje o rezultatima istraživanja (nije obavezno)', promptEn: 'Notification about the study results (optional)', required: false,
+      options: [{ labelSr: 'Želim da budem obavešten/a o rezultatima istraživanja nakon što se ono završi.', labelEn: 'I would like to be notified about the results of the study once it is finished.' }] },
   ],
 };
 
@@ -70,8 +74,21 @@ if (process.argv[1] && import.meta.url.endsWith(path.basename(process.argv[1])))
   const list = await call('GET', `/questionnaires/${rid}`);
   const existing = (list.questionnaires ?? list).find?.((q) => q.titleEn === 'Post-experiment questionnaire');
   if (existing && proto.steps.some((s) => s.titleEn === 'Post-experiment questionnaire')) {
-    // Already in the protocol: bring its content up to date (the server refuses with 409 once somebody answered, the structure is locked then).
-    await call('PUT', `/questionnaires/${rid}/${existing.id}`, POST_EXPERIMENT_QUESTIONNAIRE);
+    // Already in the protocol: bring its content up to date. Once somebody answered, the server refuses to replace the items (409), so the
+    // existing ones are kept with their keys and only the "improve" wording and the notification checkbox are applied.
+    try {
+      await call('PUT', `/questionnaires/${rid}/${existing.id}`, POST_EXPERIMENT_QUESTIONNAIRE);
+    } catch (err) {
+      if (!err.message.includes('ITEM_HAS_ANSWERS')) throw err;
+      const current = await call('GET', `/questionnaires/${rid}/${existing.id}`);
+      const wanted = POST_EXPERIMENT_QUESTIONNAIRE.items;
+      const improve = wanted.find((i) => i.promptEn.startsWith('What do you think should be improved'));
+      const notify = wanted.find((i) => i.itemType === 'MULTI_CHOICE');
+      const items = (current.items ?? current.questionnaire.items).map((i) => i.promptEn.startsWith('What do you think should be improved')
+        ? { ...i, promptSr: improve.promptSr, promptEn: improve.promptEn } : i);
+      if (!items.some((i) => i.promptEn === notify.promptEn)) items.push(notify);
+      await call('PUT', `/questionnaires/${rid}/${existing.id}`, { titleSr: POST_EXPERIMENT_QUESTIONNAIRE.titleSr, titleEn: POST_EXPERIMENT_QUESTIONNAIRE.titleEn, items });
+    }
     const q = await call('GET', `/questionnaires/${rid}/${existing.id}`);
     console.log('updated questionnaire', existing.id, '-', (q.items ?? q.questionnaire?.items ?? []).length, 'items');
     process.exit(0);

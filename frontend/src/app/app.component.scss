@@ -321,6 +321,60 @@
 
 .file-panel.panel--collapsed app-file-list,
 .diff-panel.panel--collapsed app-diff-viewer,
-.chat-panel.panel--collapsed app-chat {
+.chat-panel.panel--collapsed app-chat,
+.chat-panel.panel--collapsed .chat-stack {
   display: none;
+}
+
+// AI mode: the chat sits under a thin header that carries the "Proširi / Smanji" button (the Hybrid mode has the same button in its own chat header).
+.chat-stack {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+
+  app-chat {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+}
+
+.chat-stack__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex: 0 0 auto;
+  // the panel's own collapse button sits over the top-left corner: keep the title clear of it
+  padding: 0.5rem 0.75rem 0.5rem 2.25rem;
+  border-bottom: 1px solid var(--border);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--panel-title-color);
+}
+
+.chat-expand-btn {
+  width: auto !important;
+  height: 22px;
+  margin-left: auto;
+  margin-right: 6px;
+  padding: 0 0.6rem !important;
+  border: 1px solid var(--toggle-btn-border);
+  border-radius: 4px;
+  background: var(--toggle-btn-bg);
+  color: var(--toggle-btn-text);
+  cursor: pointer;
+  font-size: 0.75rem;
+  line-height: 1;
+  white-space: nowrap;
+  transition: background 0.12s, color 0.12s, border-color 0.12s;
+
+  &:hover {
+    background: var(--bg-surface-alt);
+    color: var(--accent);
+    border-color: var(--accent);
+  }
+}
+
+.chat-stack__header .chat-expand-btn {
+  margin-right: 0;
 }

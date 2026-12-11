@@ -1,4 +1,4 @@
-import { Component, input, output, signal, inject, effect } from '@angular/core';
+import { Component, input, output, signal, inject, effect, computed } from '@angular/core';
 import { NgClass } from '@angular/common';
 import { PrFile } from '../../core/models/pr-file.model';
 import { I18nService } from '../../core/services/i18n.service';
@@ -18,6 +18,8 @@ export class FileListComponent {
   readonly sessionId = input.required<string>();
   readonly shortSummary = input<string | null>(null);
   readonly descriptionActive = input<boolean>(false);
+  /** The file whose diff is on screen. The parent owns it (the first file opens by itself when a review starts), so the highlighted row always matches. */
+  readonly selected = input<string | null>(null);
   readonly fileSelected = output<string | null>();
   readonly descriptionClicked = output<void>();
   readonly finishClicked = output<void>();
@@ -26,7 +28,7 @@ export class FileListComponent {
   private readonly sessionService = inject(SessionService);
   readonly t = this.i18n.t;
 
-  readonly selectedFileName = signal<string | null>(null);
+  readonly selectedFileName = computed(() => this.selected());
   readonly repoCtxState = signal<RepoCtxState>('idle');
 
   constructor() {
@@ -42,9 +44,7 @@ export class FileListComponent {
   }
 
   selectFile(fileName: string): void {
-    const next = this.selectedFileName() === fileName ? null : fileName;
-    this.selectedFileName.set(next);
-    this.fileSelected.emit(next);
+    this.fileSelected.emit(this.selectedFileName() === fileName ? null : fileName);
   }
 
   badgeClass(status: string): string {

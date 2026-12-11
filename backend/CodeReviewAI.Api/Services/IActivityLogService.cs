@@ -18,11 +18,11 @@ public interface IActivityLogService
 {
     /// <summary>
     /// Starts a new in-memory log for this session (writes the header row + an initial
-    /// "SessionStarted" row) and returns its id — an opaque string, not a file path, despite the
+    /// "SessionStarted" row; <paramref name="setup"/> rows, which happened before the review, come first) and returns its id — an opaque string, not a file path, despite the
     /// property it's commonly stored on (<c>ReviewSession.ActivityLogFilePath</c>) still being
     /// named that for historical reasons.
     /// </summary>
-    string CreateLog(string sessionId, string participantId, int studySessionId, ReviewMode mode);
+    string CreateLog(string sessionId, string participantId, int studySessionId, ReviewMode mode, IReadOnlyList<SetupActivity>? setup = null);
 
     /// <summary>
     /// Appends one activity row to the given log. No-ops silently when <paramref name="logId"/>

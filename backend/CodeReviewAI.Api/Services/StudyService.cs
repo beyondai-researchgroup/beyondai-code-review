@@ -193,9 +193,12 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
             {
                 if (!lab.Opened)
                     return new StudyLoginState(true, null, null, false, false, language, ShowBranding: showBranding, WaitingForResearcher: true, UnlockAt: lab.UnlockAt);
-                var baselinePending = lab.BaselineEnabled && !lab.BaselineDone;
+                // The signal check (two head diagrams while the device is put on) comes before everything else of an opened session.
+                var signalCheckPending = lab.SignalCheckEnabled && !lab.SignalCheckDone;
+                var baselinePending = !signalCheckPending && lab.BaselineEnabled && !lab.BaselineDone;
                 return new StudyLoginState(true, nextSessionId, nextSessionName, false, false, language, TimerMinutes: timerMinutes, TimerContinues: timerContinues, ShowBranding: showBranding,
-                    LabSession: true, LabBaselineEnabled: lab.BaselineEnabled, BaselinePending: baselinePending, ReviewPending: !baselinePending && !lab.Released);
+                    LabSession: true, LabBaselineEnabled: lab.BaselineEnabled, BaselinePending: baselinePending,
+                    ReviewPending: !signalCheckPending && !baselinePending && !lab.Released, SignalCheckPending: signalCheckPending);
             }
         }
 
@@ -217,7 +220,7 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         return new ReviewQueueInfo(mode, done + 1, total, done, attempts > 0);
     }
 
-    private sealed record LabGate(bool Opened, bool BaselineEnabled, bool BaselineDone, DateTime? UnlockAt, bool Released);
+    private sealed record LabGate(bool Opened, bool BaselineEnabled, bool BaselineDone, DateTime? UnlockAt, bool Released, bool SignalCheckEnabled, bool SignalCheckDone);
 
     /// <summary>
     /// The laboratory gate of one session (SequenceOrder 0 is the Intro tutorial: it opens together with session 1 and has neither an instrument setup nor a release), or null when the participant's research has no laboratory Code Review step (then the
@@ -232,8 +235,15 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
                    ps."BaselineDoneAt" IS NOT NULL,
                    CASE WHEN prev."FinishedAt" IS NULL THEN NULL
                         ELSE prev."FinishedAt" + make_interval(mins => COALESCE((step."Config"->>'minGapMinutes')::int, 120)) END,
-                   ps."ReviewReleasedAt" IS NOT NULL OR COALESCE(ps."SequenceOrder", 1) = 0
+                   ps."ReviewReleasedAt" IS NOT NULL OR COALESCE(ps."SequenceOrder", 1) = 0,
+                   -- Signal check: a research that records EEG, at the start of the lab day (the Intro, or session 1 when there is no Intro) and before session 2.
+                   COALESCE(rs."UsesEeg", FALSE) AND COALESCE(step."Config"->>'signalCheck', 'true') <> 'false'
+                       AND (COALESCE(ps."SequenceOrder", 1) IN (0, 2)
+                            OR (COALESCE(ps."SequenceOrder", 1) = 1 AND NOT EXISTS (
+                                SELECT 1 FROM "ParticipantSession" intro WHERE intro."ParticipantGuid" = p."Guid" AND intro."SequenceOrder" = 0))),
+                   ps."SignalCheckDoneAt" IS NOT NULL
             FROM "Participant" p
+            JOIN "Research" rs ON rs."Id" = p."ResearchId"
             JOIN "ParticipantSession" ps ON ps."ParticipantGuid" = p."Guid" AND ps."SessionId" = @sid
             JOIN LATERAL (
                 SELECT s."Config" FROM "ResearchProtocolStep" s
@@ -249,7 +259,58 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         cmd.Parameters.AddWithValue("sid", sessionId);
         await using var r = await cmd.ExecuteReaderAsync(ct);
         if (!await r.ReadAsync(ct)) return null;
-        return new LabGate(r.GetBoolean(0), r.GetBoolean(1), r.GetBoolean(2), await r.IsDBNullAsync(3, ct) ? null : r.GetDateTime(3), r.GetBoolean(4));
+        return new LabGate(r.GetBoolean(0), r.GetBoolean(1), r.GetBoolean(2), await r.IsDBNullAsync(3, ct) ? null : r.GetDateTime(3), r.GetBoolean(4), r.GetBoolean(5), r.GetBoolean(6));
+    }
+
+    /// <inheritdoc />
+    public async Task<bool> CompleteSignalCheckAsync(string participantId, int sessionId, CancellationToken ct)
+    {
+        await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+        await using var cmd = new NpgsqlCommand(
+            """
+            UPDATE "ParticipantSession" ps SET "SignalCheckDoneAt" = COALESCE(ps."SignalCheckDoneAt", NOW())
+            FROM "Participant" p
+            WHERE p."ParticipantId" = @pid AND ps."ParticipantGuid" = p."Guid" AND ps."SessionId" = @sid
+              AND ps."OpenedAt" IS NOT NULL
+            """, conn);
+        cmd.Parameters.AddWithValue("pid", participantId);
+        cmd.Parameters.AddWithValue("sid", sessionId);
+        return await cmd.ExecuteNonQueryAsync(ct) > 0;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SetupActivity>> GetSetupActivityAsync(string participantId, int sessionId, CancellationToken ct)
+    {
+        try
+        {
+            await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
+            DateTime? openedAt = null, signalDoneAt = null, startedAt = null, doneAt = null;
+            await using (var cmd = new NpgsqlCommand(
+                """
+                SELECT ps."OpenedAt", ps."SignalCheckDoneAt", ps."BaselineStartedAt", ps."BaselineDoneAt"
+                FROM "ParticipantSession" ps JOIN "Participant" p ON p."Guid" = ps."ParticipantGuid"
+                WHERE p."ParticipantId" = @pid AND ps."SessionId" = @sid
+                """, conn))
+            {
+                cmd.Parameters.AddWithValue("pid", participantId);
+                cmd.Parameters.AddWithValue("sid", sessionId);
+                await using var r = await cmd.ExecuteReaderAsync(ct);
+                if (await r.ReadAsync(ct))
+                {
+                    openedAt = await r.IsDBNullAsync(0, ct) ? null : r.GetDateTime(0);
+                    signalDoneAt = await r.IsDBNullAsync(1, ct) ? null : r.GetDateTime(1);
+                    startedAt = await r.IsDBNullAsync(2, ct) ? null : r.GetDateTime(2);
+                    doneAt = await r.IsDBNullAsync(3, ct) ? null : r.GetDateTime(3);
+                }
+            }
+            var phases = await ReadBaselinePhasesAsync(conn, participantId, sessionId, ct);
+            return BaselineActivity.Build(openedAt, signalDoneAt, startedAt, doneAt, phases);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to read the setup of participant {ParticipantId}, session {SessionId} for the activity log", participantId, sessionId);
+            return [];
+        }
     }
 
     // ── Guided baseline (laboratory design) ───────────────────────────────────
@@ -320,7 +381,7 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         var existing = await ReadBaselinePhasesAsync(conn, participantId, sessionId, ct);
         var row = existing.FirstOrDefault(p => p.Phase == phase);
         if (row is null || row.EndedAt is not null) return "NOT_STARTED";
-        if ((DateTime.UtcNow - row.StartedAt.ToUniversalTime()).TotalSeconds < BaselinePhases.MinSecondsToEnd) return "TOO_EARLY";
+        if ((DateTime.UtcNow - row.StartedAt.ToUniversalTime()).TotalSeconds < BaselinePhases.MinSecondsToEnd(phase)) return "TOO_EARLY";
 
         await using var cmd = new NpgsqlCommand(
             """

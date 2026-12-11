@@ -20,6 +20,77 @@ internal static partial class StudyEndpoints
         group.MapPost("/baseline/status", BaselineStatusAsync);
         group.MapPost("/baseline/phase", BaselinePhaseAsync);
         group.MapPost("/baseline/complete", BaselineCompleteAsync);
+        group.MapPost("/signal/status", SignalStatusAsync);
+        group.MapPost("/signal/complete", SignalCompleteAsync);
+    }
+
+    /// <summary>
+    /// Validates the participant for the signal check page: the same identity rules as the baseline (a non-test participant must present the
+    /// personal-link token), then the participant's current opened lab session whose signal check is still to be confirmed.
+    /// Returns the participant's login state so the caller can tell "pending" from "already confirmed".
+    /// </summary>
+    private static async Task<(IResult? Error, StudyLoginState? State, string ParticipantId)> ResolveSignalParticipantAsync(
+        string? participantIdRaw, string? linkToken, IStudyService study, CancellationToken ct)
+    {
+        var participantId = participantIdRaw?.Trim() ?? string.Empty;
+        if (participantId.Length is 0 or > 50)
+            return (Results.BadRequest(new { error = "Invalid participant id.", detail = "Participant id is required." }), null, "");
+
+        var state = await study.GetLoginStateAsync(participantId, ct);
+        if (state.AmbiguousParticipantId)
+            return (Results.Conflict(new { error = "AMBIGUOUS_PARTICIPANT_ID", detail = "This participant id exists in more than one research." }), null, "");
+        if (!state.ParticipantExists)
+            return (Results.NotFound(new { error = "Participant not found.", detail = participantId }), null, "");
+        if (state.NotApplicable)
+            return (Results.BadRequest(new { error = "NOT_APPLICABLE", detail = "This participant's research doesn't use the PR-review flow." }), null, "");
+
+        if (!state.IsTestParticipant)
+        {
+            var token = linkToken?.Trim();
+            var tokenParticipantId = string.IsNullOrEmpty(token) ? null : await study.ResolveParticipantIdByLinkTokenAsync(token, ct);
+            if (tokenParticipantId is null || !string.Equals(tokenParticipantId, participantId, StringComparison.Ordinal))
+                return (Results.Json(
+                    new { error = "PERSONAL_LINK_REQUIRED", detail = "A valid personal-link token for this participant is required." },
+                    statusCode: StatusCodes.Status403Forbidden), null, "");
+        }
+
+        if (state.WaitingForResearcher)
+            return (Results.Conflict(new { error = "WAITING_FOR_RESEARCHER", detail = "The researcher has not opened this session yet." }), null, "");
+        return (null, state, participantId);
+    }
+
+    /// <summary>The live electrode quality for the signal check page, or <c>done: true</c> once the researcher has pressed "Nastavi".</summary>
+    private static async Task<IResult> SignalStatusAsync(BaselineRequest body, IStudyService study, IEegSignal signal, CancellationToken ct)
+    {
+        var (error, state, _) = await ResolveSignalParticipantAsync(body.ParticipantId, body.LinkToken, study, ct);
+        if (error is not null) return error;
+        if (state is null || !state.SignalCheckPending) return Results.Ok(new { done = true });
+
+        var snapshot = await signal.GetAsync(ct);
+        return Results.Ok(new
+        {
+            done = false,
+            sessionId = state.SessionId,
+            connected = snapshot.Connected,
+            contact = snapshot.Contact,
+            eegQuality = snapshot.EegQuality
+        });
+    }
+
+    /// <summary>"Nastavi": the researcher confirms the signal is stable; the instrument setup start screen follows. Idempotent.</summary>
+    private static async Task<IResult> SignalCompleteAsync(BaselineRequest body, IStudyService study, IEegSignal signal, CancellationToken ct)
+    {
+        var (error, state, participantId) = await ResolveSignalParticipantAsync(body.ParticipantId, body.LinkToken, study, ct);
+        if (error is not null) return error;
+        if (state is null || !state.SignalCheckPending || state.SessionId is null) return Results.Ok(new { done = true });
+
+        // Without a linked headset there is no signal to be stable: refuse, so the page cannot be clicked through by mistake.
+        var snapshot = await signal.GetAsync(ct);
+        if (snapshot.Available && !snapshot.Connected)
+            return Results.Conflict(new { error = "EEG_NOT_CONNECTED", detail = "The EEG headset is not connected." });
+
+        await study.CompleteSignalCheckAsync(participantId, state.SessionId.Value, ct);
+        return Results.Ok(new { done = true });
     }
 
     /// <summary>
@@ -53,6 +124,8 @@ internal static partial class StudyEndpoints
 
         if (state.WaitingForResearcher)
             return (Results.Conflict(new { error = "WAITING_FOR_RESEARCHER", detail = "The researcher has not opened this session yet." }), 0, "");
+        if (state.SignalCheckPending)
+            return (Results.Conflict(new { error = "SIGNAL_CHECK_REQUIRED", detail = "The signal check of this session has not been confirmed yet." }), 0, "");
         if (!state.LabSession || !state.LabBaselineEnabled || state.SessionId is null)
             return (Results.BadRequest(new { error = "NOT_LAB_BASELINE", detail = "This participant has no laboratory instrument setup to record." }), 0, "");
 
@@ -66,6 +139,7 @@ internal static partial class StudyEndpoints
         sessionName,
         order = BaselinePhases.Order,
         durationSeconds = BaselinePhases.DurationSeconds,
+        durations = BaselinePhases.Durations,
         done = status.Done,
         phases = status.Phases.Select(p => new { phase = p.Phase, startedAt = p.StartedAt, endedAt = p.EndedAt, typedChars = p.TypedChars })
     };
@@ -78,7 +152,7 @@ internal static partial class StudyEndpoints
         var eegNow = await eegGuard.CheckAsync(body.ParticipantId.Trim(), ct);
         return Results.Ok(new
         {
-            participantId = body.ParticipantId.Trim(), sessionId, sessionName, order = BaselinePhases.Order, durationSeconds = BaselinePhases.DurationSeconds,
+            participantId = body.ParticipantId.Trim(), sessionId, sessionName, order = BaselinePhases.Order, durationSeconds = BaselinePhases.DurationSeconds, durations = BaselinePhases.Durations,
             done = status.Done,
             phases = status.Phases.Select(p => new { phase = p.Phase, startedAt = p.StartedAt, endedAt = p.EndedAt, typedChars = p.TypedChars }),
             eeg = new { required = eegNow.Required, connected = eegNow.Connected }

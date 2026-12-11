@@ -21,6 +21,11 @@
   --border:        #1e3040;
   --border-strong: #253c50;
 
+  /* EEG signal quality (same three colours as the Emotiv app and the admin portal) */
+  --eeg-good: #34c26a;
+  --eeg-fair: #f5a30a;
+  --eeg-poor: #ef4444;
+
   /* Accent — forest green, not neon */
   --accent:      #3d8a62;
   --accent-dim:  #2d6e4e;
@@ -161,6 +166,11 @@
   /* Borders */
   --border:        #c0dbc9;
   --border-strong: #a8cdb5;
+
+  /* EEG signal quality */
+  --eeg-good: #22a85a;
+  --eeg-fair: #e08e00;
+  --eeg-poor: #dc2626;
 
   /* Accent */
   --accent:      #16a34a;

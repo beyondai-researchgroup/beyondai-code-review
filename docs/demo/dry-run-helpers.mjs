@@ -21,7 +21,7 @@ export async function mails() {
 }
 
 export function psql(sqlText) {
-  return execFileSync('docker', ['exec', '-i', 'beyondai-protocol-pg', 'psql', '-U', 'postgres', '-d', 'beyondai_dev', '-At', '-F', '|', '-c', sqlText], { encoding: 'utf8' }).trim();
+  return execFileSync('docker', ['exec', '-i', 'beyondai-protocol-pg', 'psql', '-U', 'postgres', '-d', process.env.PSQL_DB ?? 'beyondai_dev', '-At', '-F', '|', '-c', sqlText], { encoding: 'utf8' }).trim();
 }
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));

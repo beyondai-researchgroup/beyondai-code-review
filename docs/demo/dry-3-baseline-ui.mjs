@@ -1,4 +1,4 @@
-// Dry run, part 3: the participant's browser. Opens the Code Review link, runs the whole 5-minute baseline (screenshots of every phase),
+// Dry run, part 3: the participant's browser. Opens the Code Review link, runs the whole 4:30 baseline (screenshots of every phase),
 // waits on the "waiting for release" screen, lets the researcher release the session (admin API) and checks that the review starts in Hybrid mode.
 // Usage: node dry-3-baseline-ui.mjs <researchId> <participantId> <outDir>
 import fs from 'node:fs';
@@ -20,6 +20,13 @@ const shot = (name) => page.screenshot({ path: `${out}/${name}.png` });
 const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 await page.goto('http://localhost:4202/?link=' + tok);
+// A research with EEG starts with the signal check: the researcher presses Continue on the participant's screen.
+await page.waitForSelector('[data-testid=baseline], [data-testid=signal-check]', { timeout: 20000 });
+if (await page.locator('[data-testid=signal-check]').count()) {
+  await shot('00-signal-check');
+  log('signal check visible, pressing Continue');
+  await page.click('[data-testid=signal-continue]');
+}
 await page.waitForSelector('[data-testid=baseline]', { timeout: 20000 });
 await shot('01-baseline-intro');
 log('baseline intro visible');
@@ -27,8 +34,9 @@ await page.click('[data-testid=baseline-begin]');
 await sleep(2500);
 const phaseTexts = {};
 for (const [i, name] of ['EYES_OPEN', 'EYES_CLOSED', 'REST', 'READING', 'TYPING'].entries()) {
-  // each phase lasts 60 s and the next starts by itself; look at the middle of the phase
-  if (i > 0) await sleep(i === 1 ? 60000 - 2500 + 3000 : 60000);
+  // each phase lasts 60 s (the pause 30 s) and the next starts by itself; look at the middle of the phase
+  // phases last a minute, the pause (3rd) half a minute: wait as long as the previous phase lasted
+  if (i > 0) await sleep(i === 1 ? 60000 - 2500 + 3000 : i === 3 ? 30000 : 60000);
   const dataPhase = await page.getAttribute('[data-testid=baseline]', 'data-phase');
   const hasTimer = (await page.locator('[data-testid=baseline-seconds]').count()) > 0;
   const body = (await page.locator('[data-testid=baseline]').innerText()).replace(/\s+/g, ' ');

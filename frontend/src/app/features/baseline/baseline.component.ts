@@ -10,8 +10,8 @@ const TICK_MS = 250;
 type Stage = 'loading' | 'intro' | 'ready' | 'running' | 'finishing' | 'done' | 'error';
 
 /**
- * Guided baseline recorded before each laboratory review session (EEG): five phases of one minute in a fixed order (eyes closed, eyes
- * open, a pause, silent reading, typing a text). The backend writes the phase markers into the EEG recording and checks the order and
+ * Guided baseline recorded before each laboratory review session (EEG): five phases in a fixed order (eyes closed, eyes
+ * open, a pause of half a minute, silent reading, typing a text; the others last a minute). The backend writes the phase markers into the EEG recording and checks the order and
  * the length of every phase, so this component only guides the participant. A page reload resumes the running phase from the time the
  * backend recorded for its start.
  */
@@ -37,8 +37,9 @@ export class BaselineComponent implements OnInit, OnDestroy {
   readonly order = signal<BaselinePhaseName[]>(['EYES_CLOSED', 'EYES_OPEN', 'REST', 'READING', 'TYPING']);
   /** Index (in `order`) of the phase that is running or comes next. */
   readonly index = signal(0);
-  /** Length of one phase; the backend says (60 s, shorter only for a demonstration). */
-  readonly phaseSeconds = signal(DEFAULT_PHASE_SECONDS);
+  /** Length of a normal phase and of every phase by name; the backend says (60 s, the pause 30 s, shorter only for a demonstration). */
+  readonly defaultSeconds = signal(DEFAULT_PHASE_SECONDS);
+  readonly durations = signal<Partial<Record<BaselinePhaseName, number>>>({});
   readonly secondsLeft = signal(DEFAULT_PHASE_SECONDS);
   readonly typed = signal('');
   readonly busy = signal(false);
@@ -47,17 +48,28 @@ export class BaselineComponent implements OnInit, OnDestroy {
   private eegPoll: ReturnType<typeof setInterval> | null = null;
 
   readonly phase = computed(() => this.order()[this.index()]);
+  /** Length of the phase that is running or comes next. */
+  readonly phaseSeconds = computed(() => this.secondsOf(this.phase()));
   readonly copy = computed(() => this.t().baseline);
   readonly phaseCopy = computed(() => this.copy().phases[this.phase()]);
   /** Fraction of the phase that has passed (drives the ring). */
   readonly progress = computed(() => 1 - this.secondsLeft() / this.phaseSeconds());
   readonly ringOffset = computed(() => 2 * Math.PI * 54 * (1 - this.progress()));
   readonly dots = computed(() => this.order().map((p, i) => ({ phase: p, state: i < this.index() ? 'done' : i === this.index() ? 'current' : 'todo' })));
-  /** "one minute" for the normal 60 s, else the number of seconds, for the introduction text. */
-  readonly durationText = computed(() => (this.phaseSeconds() === 60 ? this.copy().durationMinute : this.copy().durationSeconds.replace('{s}', String(this.phaseSeconds()))));
-  readonly introText = computed(() => this.copy().intro.replace('{duration}', this.durationText()));
+  /** The whole baseline as minutes:seconds ("4:30"), for the introduction text. */
+  readonly totalText = computed(() => {
+    const total = this.order().reduce((sum, p) => sum + this.secondsOf(p), 0);
+    return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+  });
+  readonly introText = computed(() => this.copy().intro.replace('{duration}', this.totalText()));
   readonly phaseLabel = computed(() => this.copy().phaseOf.replace('{n}', String(this.index() + 1)).replace('{total}', String(this.order().length)));
   readonly secondsLabel = computed(() => this.copy().secondsLeft.replace('{s}', String(Math.ceil(this.secondsLeft()))));
+
+  /** How long the given phase lasts: what the backend sent, else the old rule (the pause is half a minute, never longer than a normal phase). */
+  private secondsOf(phase: BaselinePhaseName | undefined): number {
+    if (!phase) return this.defaultSeconds();
+    return this.durations()[phase] ?? (phase === 'REST' ? Math.min(30, this.defaultSeconds()) : this.defaultSeconds());
+  }
 
   private startedAtMs = 0;
   private timer: ReturnType<typeof setInterval> | null = null;
@@ -102,7 +114,8 @@ export class BaselineComponent implements OnInit, OnDestroy {
 
   private applyStatus(s: BaselineStatusResponse): void {
     this.order.set(s.order);
-    if (s.durationSeconds > 0) this.phaseSeconds.set(s.durationSeconds);
+    if (s.durationSeconds > 0) this.defaultSeconds.set(s.durationSeconds);
+    this.durations.set(s.durations ?? {});
     this.eegMissing.set(!!s.eeg?.required && !s.eeg.connected);
     this.syncEegPoll();
     if (s.done) {
@@ -173,7 +186,7 @@ export class BaselineComponent implements OnInit, OnDestroy {
     this.timer = null;
   }
 
-  /** The minute is over: sound the signal, tell the backend (it checks the length), then move on. Retries once if its clock was a hair behind. */
+  /** The phase is over: sound the signal, tell the backend (it checks the length), then move on. Retries once if its clock was a hair behind. */
   private endPhase(attempt = 0): void {
     this.stage.set('finishing');
     // ONE signal, always the same: it ends this activity and starts the next one (it has to be clear with closed eyes, so it is not too short).

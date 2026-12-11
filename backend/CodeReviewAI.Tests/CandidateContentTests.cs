@@ -36,24 +36,38 @@ public class CandidateContentTests
     [Theory]
     [InlineData("sr")]
     [InlineData("en")]
-    public void Documentation_ForCandidates_HasSameSectionsAndIds_AndExtraText(string lang)
+    public void Documentation_ForCandidates_IsTheSameForEveryPr_WithoutTwoSections_AndWithStandardsAtTheEnd(string lang)
     {
         var original = StaticReportContent.Get(lang);
         var originalSections = ReportSectionSplitter.Split(original);
         Assert.Equal(18, originalSections.Count);
 
+        var first = StaticReportContent.Get(lang, Owner, 5);
         for (var pr = 5; pr <= 14; pr++)
         {
             var extended = StaticReportContent.Get(lang, Owner, pr);
             Assert.NotEqual(original, extended);
+            // The same document for every candidate: the help must not depend on which PR is open.
+            Assert.Equal(first, extended);
 
             var sections = ReportSectionSplitter.Split(extended);
-            Assert.Equal(originalSections.Count, sections.Count);
-            Assert.Equal(originalSections.Select(s => (s.Id, s.Title)), sections.Select(s => (s.Id, s.Title)));
+            // Testing strategy and roadmap are gone, one standards section is added at the end.
+            Assert.Equal(17, sections.Count);
+            var titles = sections.Select(s => s.Title).ToList();
+            Assert.DoesNotContain(titles, t => t is "Strategija testiranja" or "Testing Strategy" or "Plan daljeg razvoja" or "Roadmap");
+            Assert.Contains(titles[^1], new[] { "Standardi i smernice", "Standards and Guidelines" });
+            // Everything before the removed sections keeps its position and id, so engagement data stays comparable.
+            Assert.Equal(originalSections.Take(13).Select(s => (s.Id, s.Title)), sections.Take(13).Select(s => (s.Id, s.Title)));
+            Assert.Equal(originalSections.Skip(14).Take(3).Select(s => s.Title), sections.Skip(13).Take(3).Select(s => s.Title));
+
             Assert.Contains("RFC 6962", extended);
             Assert.Contains("OWASP", extended);
+            Assert.Contains("FIPS 180-4", extended);
             Assert.Contains("`sub`", extended);
             Assert.Contains("DbContext", extended);
+            // The standards are listed once, in their own section, not repeated inside the security section.
+            Assert.DoesNotContain("Referentni standardi i smernice", extended);
+            Assert.DoesNotContain("Reference Standards and Guidelines", extended);
         }
     }
 

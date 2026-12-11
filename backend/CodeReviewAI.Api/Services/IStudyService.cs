@@ -71,7 +71,8 @@ namespace CodeReviewAI.Api.Services;
 // Laboratory design (a PROTOCOL research whose Code Review step has labMode): WaitingForResearcher = the next session has not been opened by the
 // researcher yet (UnlockAt = when it may be opened, if that is later than now); LabSession = the returned session is an opened laboratory session;
 // LabBaselineEnabled = the research records the guided baseline; BaselinePending = this session's baseline is not finished yet;
-// ReviewPending = the baseline is done (or not needed) but the researcher has not yet let the participant start the review.
+// ReviewPending = the baseline is done (or not needed) but the researcher has not yet let the participant start the review;
+// SignalCheckPending = the signal check page (live electrode quality while the device is put on) has not been confirmed yet: it comes before the instrument setup.
 public record StudyLoginState(
     bool ParticipantExists,
     int? SessionId,
@@ -92,7 +93,8 @@ public record StudyLoginState(
     bool BaselinePending = false,
     bool ReviewPending = false,
     ReviewQueueInfo? Queue = null,
-    bool TimerContinues = false);
+    bool TimerContinues = false,
+    bool SignalCheckPending = false);
 
 /// <summary>
 /// Reference-review queue (one participant reviews several PRs one after another, each started by themselves): the next PR to review.
@@ -219,6 +221,18 @@ public interface IStudyService
 
     /// <summary>Marks the session's baseline finished once all five phases ended. Error code <c>INCOMPLETE</c> otherwise.</summary>
     Task<string?> CompleteBaselineAsync(string participantId, int sessionId, CancellationToken ct);
+
+    /// <summary>
+    /// Marks the signal check of an opened laboratory session confirmed ("Nastavi" on the participant's screen), so the instrument setup
+    /// follows. Idempotent; returns false when the session is not opened (nothing to confirm).
+    /// </summary>
+    Task<bool> CompleteSignalCheckAsync(string participantId, int sessionId, CancellationToken ct);
+
+    /// <summary>
+    /// The signal check and the baseline of this session as activity-log rows (see <see cref="BaselineActivity"/>), for the start of the
+    /// review's log. Empty when there was no setup. Best-effort: a database failure gives an empty list, never an error.
+    /// </summary>
+    Task<IReadOnlyList<SetupActivity>> GetSetupActivityAsync(string participantId, int sessionId, CancellationToken ct);
 
     /// <summary>
     /// Marks that a laboratory session has really started (sets <c>BaselineStartedAt</c> if it is empty), so the researcher can no longer

@@ -12,20 +12,24 @@ internal sealed class ActivityLogService : IActivityLogService
 
     private readonly ConcurrentDictionary<string, StringBuilder> _buffers = new();
     private readonly ILogger<ActivityLogService> _logger;
+    private readonly ILiveActivityNotifier? _live;
 
-    public ActivityLogService(ILogger<ActivityLogService> logger)
+    public ActivityLogService(ILogger<ActivityLogService> logger, ILiveActivityNotifier? live = null)
     {
         _logger = logger;
+        _live = live;
     }
 
     /// <inheritdoc />
-    public string CreateLog(string sessionId, string participantId, int studySessionId, ReviewMode mode)
+    public string CreateLog(string sessionId, string participantId, int studySessionId, ReviewMode mode, IReadOnlyList<SetupActivity>? setup = null)
     {
         var logId = Guid.NewGuid().ToString("N");
         var sb = new StringBuilder();
         sb.Append(HeaderRow).Append('\n');
         _buffers[logId] = sb;
 
+        foreach (var a in setup ?? [])
+            LogEvent(logId, participantId, studySessionId, mode, a.EventType, a.Detail, a.StartedAt, a.EndedAt);
         LogEvent(logId, participantId, studySessionId, mode, "SessionStarted", null, DateTime.UtcNow, DateTime.UtcNow);
         return logId;
     }
@@ -64,6 +68,9 @@ internal sealed class ActivityLogService : IActivityLogService
         {
             sb.Append(row).Append('\n');
         }
+
+        // The researcher's live EEG page shows the last thing the participant did (opt-in, never blocks, never throws).
+        _live?.Publish(participantId, studySessionId, mode, eventType, detail, endedAt ?? startedAt);
     }
 
     /// <inheritdoc />

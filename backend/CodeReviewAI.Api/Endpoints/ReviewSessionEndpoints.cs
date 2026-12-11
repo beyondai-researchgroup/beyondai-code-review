@@ -224,6 +224,15 @@ internal static class ReviewSessionEndpoints
             return;
         }
 
+        // A reply the participant just stopped is still being wrapped up by its own request: wait for it (briefly) before touching the history.
+        if (!await session.ChatGate.WaitAsync(TimeSpan.FromSeconds(15), ct))
+        {
+            http.Response.StatusCode = StatusCodes.Status409Conflict;
+            await http.Response.WriteAsJsonAsync(new { error = "CHAT_BUSY", detail = "The previous reply is still being finished." }, ct);
+            return;
+        }
+        using var chatGateReleaser = new ChatGateReleaser(session.ChatGate);
+
         activityLog.LogEvent(
             session.ActivityLogFilePath, session.ParticipantId ?? "", session.StudySessionId ?? 0, session.Mode,
             "ChatMessageSent", body.Message, DateTime.UtcNow, DateTime.UtcNow);
@@ -293,6 +302,7 @@ internal static class ReviewSessionEndpoints
         var fullResponse = new StringBuilder();
         var aiResponseStartedAt = DateTime.UtcNow;
         var isCandidate = StaticSummaryContent.IsCandidate(session.Owner, session.PrNumber);
+        var stopped = false;
         try
         {
             await foreach (var chunk in claude.StreamResponseAsync(apiMessages, ct, ClaudeService.GetSystemPrompt(body.Lang, isCandidate)))
@@ -308,7 +318,8 @@ internal static class ReviewSessionEndpoints
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            // Client disconnected mid-stream — stop writing; persist whatever was collected.
+            // Client disconnected mid-stream (the participant pressed "Stop", or closed the page) — stop writing; persist whatever was collected.
+            stopped = true;
         }
         finally
         {
@@ -317,19 +328,31 @@ internal static class ReviewSessionEndpoints
             // failed stream, retract the user turn as well — otherwise the history keeps a
             // dangling question that (a) counts against the rate limit and (b) gets re-sent
             // as a duplicate consecutive user message on the next turn.
+            // A reply that was cut off is stored with a marker saying so: the research record shows it was not complete, and a
+            // markdown block left open in the middle can no longer swallow the following turns.
+            var storedText = stopped && fullResponse.Length > 0
+                ? fullResponse + "\n\n" + (string.Equals(body.Lang, "en", StringComparison.OrdinalIgnoreCase) ? ReplyStoppedMarkerEn : ReplyStoppedMarkerSr)
+                : fullResponse.ToString();
             lock (session.Sync)
             {
                 if (fullResponse.Length > 0)
-                    session.History.Add(new ChatMessage("assistant", fullResponse.ToString(), DateTime.UtcNow));
+                    session.History.Add(new ChatMessage("assistant", storedText, DateTime.UtcNow));
                 else
                     session.History.Remove(userMessage);
             }
             await sessions.UpdateSessionAsync(session);
 
+            if (stopped)
+            {
+                activityLog.LogEvent(
+                    session.ActivityLogFilePath, session.ParticipantId ?? "", session.StudySessionId ?? 0, session.Mode,
+                    "ChatStopped", fullResponse.Length > 0 ? "reply cut off" : "before the first words", aiResponseStartedAt, DateTime.UtcNow);
+            }
+
             if (fullResponse.Length > 0 && session.ParticipantId is not null && session.StudySessionId is not null)
             {
                 await study.SaveChatMessageAsync(
-                    session.ParticipantId, session.StudySessionId.Value, "assistant", fullResponse.ToString(),
+                    session.ParticipantId, session.StudySessionId.Value, "assistant", storedText,
                     CancellationToken.None,
                     new ChatMessageMeta(
                         config["Anthropic:Model"] ?? "claude-sonnet-4-6",
@@ -341,15 +364,25 @@ internal static class ReviewSessionEndpoints
             {
                 activityLog.LogEvent(
                     session.ActivityLogFilePath, session.ParticipantId ?? "", session.StudySessionId ?? 0, session.Mode,
-                    "ChatMessageReceived", fullResponse.ToString(), aiResponseStartedAt, DateTime.UtcNow);
+                    "ChatMessageReceived", storedText, aiResponseStartedAt, DateTime.UtcNow);
             }
         }
+    }
+
+    /// <summary>The marker the frontend also appends to a reply the participant stopped.</summary>
+    private const string ReplyStoppedMarkerSr = "_[odgovor prekinut]_";
+    private const string ReplyStoppedMarkerEn = "_[response stopped]_";
+
+    /// <summary>Releases the per-session chat gate when the request ends, whatever path it takes.</summary>
+    private sealed class ChatGateReleaser(SemaphoreSlim gate) : IDisposable
+    {
+        public void Dispose() => gate.Release();
     }
 
     // ── POST /api/session/{sessionId}/chat/suggestions ──────────────────────
 
     /// <summary>
-    /// Asks Claude to generate 4 contextual follow-up question suggestions based
+    /// Asks Claude to generate the 2 most relevant contextual follow-up question suggestions based
     /// on the current PR and conversation history.
     /// Returns a JSON object with a <c>suggestions</c> string array.
     /// </summary>
@@ -385,7 +418,7 @@ internal static class ReviewSessionEndpoints
         try
         {
             var suggestions = JsonSerializer.Deserialize<string[]>(raw);
-            return Results.Ok(new { suggestions = suggestions ?? [] });
+            return Results.Ok(new { suggestions = (suggestions ?? []).Take(2).ToArray() });
         }
         catch
         {

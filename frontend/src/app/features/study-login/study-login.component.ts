@@ -10,6 +10,7 @@ import { ThemeService } from '../../core/services/theme.service';
 import { ReviewMode } from '../../core/models/review-mode.model';
 import { PrLoadedEvent } from '../pr-loader/pr-loader.component';
 import { BaselineComponent } from '../baseline/baseline.component';
+import { SignalCheckComponent } from '../signal-check/signal-check.component';
 
 /**
  * Study-flow login page: the participant enters only their Participant ID. Language is no
@@ -24,7 +25,7 @@ import { BaselineComponent } from '../baseline/baseline.component';
 @Component({
   selector: 'app-study-login',
   standalone: true,
-  imports: [FormsModule, BaselineComponent],
+  imports: [FormsModule, BaselineComponent, SignalCheckComponent],
   templateUrl: './study-login.component.html',
   styleUrl: './study-login.component.scss'
 })
@@ -50,6 +51,8 @@ export class StudyLoginComponent implements OnDestroy {
   readonly waitingForResearcher = signal(false);
   readonly unlockAt = signal<string | null>(null);
   readonly baselinePending = signal(false);
+  /** Laboratory design: the headset signal check (two head diagrams) comes before the baseline. */
+  readonly signalCheckPending = signal(false);
   /** Laboratory design: the baseline is done and the participant waits until the researcher lets them start the review. */
   readonly reviewPending = signal(false);
   private releasePoll: ReturnType<typeof setInterval> | null = null;
@@ -233,7 +236,14 @@ export class StudyLoginComponent implements OnDestroy {
       return;
     }
 
-    // Laboratory design: the guided baseline (5 one-minute phases, markers into the EEG recording) comes before the review.
+    // Laboratory design: the headset signal is checked first (the researcher presses "Continue" on this screen when it is stable).
+    if (res.signalCheckPending) {
+      this.loading.set(false);
+      this.resolvingLink.set(false);
+      this.signalCheckPending.set(true);
+      return;
+    }
+    // Laboratory design: the guided baseline (5 phases, markers into the EEG recording) comes before the review.
     if (res.baselinePending) {
       this.loading.set(false);
       this.resolvingLink.set(false);
@@ -251,6 +261,12 @@ export class StudyLoginComponent implements OnDestroy {
     this.stopReleasePoll();
     this.reviewPending.set(false);
     this.openReview();
+  }
+
+  /** The signal check is finished: the login state now says whether the baseline comes next. */
+  onSignalCompleted(): void {
+    this.signalCheckPending.set(false);
+    this.recheckRelease();
   }
 
   /** The baseline is recorded: go on to the review of the session. */

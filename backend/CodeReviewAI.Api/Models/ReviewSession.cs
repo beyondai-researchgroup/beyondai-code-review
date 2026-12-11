@@ -17,6 +17,13 @@ public class ReviewSession
     public object Sync { get; } = new();
 
     /// <summary>
+    /// One AI reply at a time per session. A participant can stop a reply and ask the next question at once; the aborted request
+    /// finishes its bookkeeping (it stores what was written, or retracts the question) a moment later. The next question waits
+    /// for that, so the history never holds two questions in a row or an answer after the following question.
+    /// </summary>
+    public SemaphoreSlim ChatGate { get; } = new(1, 1);
+
+    /// <summary>
     /// GitHub Pull Request data for this session.
     /// Null until <c>POST /api/session/{id}/load-pr</c> succeeds.
     /// </summary>

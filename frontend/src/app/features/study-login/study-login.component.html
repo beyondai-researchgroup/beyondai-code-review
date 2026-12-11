@@ -1,4 +1,6 @@
-@if (baselinePending()) {
+@if (signalCheckPending()) {
+  <app-signal-check [participantId]="baselineParticipantId" [linkToken]="baselineLinkToken" (completed)="onSignalCompleted()"></app-signal-check>
+} @else if (baselinePending()) {
   <app-baseline [participantId]="baselineParticipantId" [linkToken]="baselineLinkToken" (completed)="onBaselineCompleted()"></app-baseline>
 } @else {
 <div class="loader-card">

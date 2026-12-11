@@ -35,6 +35,12 @@ export interface Translations {
   disclaimer: string;
   aiError: string;
   chips: string[];
+  /** Stops a running AI reply. */
+  stop: string;
+  /** Appended to an AI reply that was cut off by the participant; the backend stores the same marker. */
+  chatStopped: string;
+  chatExpand: string;
+  chatCollapse: string;
 
   expandFileList: string;
   collapseFileList: string;
@@ -131,12 +137,30 @@ export interface Translations {
   studyWaitingUnlock: string;
   studyReviewWaitingTitle: string;
   studyReviewWaitingText: string;
+  /** Headset signal check shown before the instrument setup (two live head diagrams and a "Continue" button the researcher presses). */
+  signalCheck: {
+    title: string;
+    intro: string;
+    contactTitle: string;
+    contactHint: string;
+    eegTitle: string;
+    eegHint: string;
+    good: string;
+    fair: string;
+    poor: string;
+    unknown: string;
+    overall: string;
+    noDevice: string;
+    noSignal: string;
+    continue: string;
+    continueHint: string;
+    headLabel: string;
+    error: string;
+  };
   /** Guided baseline (5 one-minute phases) recorded before each laboratory session. */
   baseline: {
     title: string;
     intro: string;
-    durationMinute: string;
-    durationSeconds: string;
     introNote: string;
     begin: string;
     phaseOf: string;
@@ -204,6 +228,7 @@ export interface Translations {
     labDocTitle: string;
     labDocBody: string;
     labSearchBody: string;
+    labChatBody: string;
     labSwitchToAiTitle: string;
     labSwitchToAiBody: string;
   };
@@ -245,10 +270,12 @@ export const translations: Record<Lang, Translations> = {
     aiError: '_Greška pri komunikaciji s AI asistentom._',
     chips: [
       'Objasni šta radi ovaj PR ukratko',
-      'Da li su poštovane SOLID principe?',
-      'Postoje li sigurnosni problemi?',
       'Kako su pokriveni test slučajevi?'
     ],
+    stop: 'Zaustavi',
+    chatStopped: '_[odgovor prekinut]_',
+    chatExpand: 'Proširi chat',
+    chatCollapse: 'Smanji chat',
 
     expandFileList: 'Proširi listu fajlova',
     collapseFileList: 'Smanji listu fajlova',
@@ -340,11 +367,28 @@ export const translations: Record<Lang, Translations> = {
     studyWaitingUnlock: 'Sesija može da se otvori posle {time}.',
     studyReviewWaitingTitle: 'Merenje je završeno',
     studyReviewWaitingText: 'Sačekajte istraživača. Zadatak počinje tek kad Vas on pusti, a ova stranica će se sama otvoriti.',
+    signalCheck: {
+      title: 'Provera signala',
+      intro: 'Istraživač postavlja uređaj na Vašu glavu. Ostanite mirni dok se signal ne stabilizuje. Merenje počinje tek kad istraživač potvrdi da je signal dobar.',
+      contactTitle: 'Kontakt elektroda',
+      contactHint: 'Koliko dobro svaka elektroda dodiruje glavu.',
+      eegTitle: 'Kvalitet EEG signala',
+      eegHint: 'Koliko je dobar signal koji se snima.',
+      good: 'dobro',
+      fair: 'srednje',
+      poor: 'loše',
+      unknown: 'nepoznato',
+      overall: 'Ukupno',
+      noDevice: 'Uređaj nije povezan. Obratite se istraživaču.',
+      noSignal: 'Nema signala. Proverite da li je uređaj uključen i na glavi.',
+      continue: 'Nastavi',
+      continueHint: 'Ovo dugme pritiska istraživač kad je signal stabilan.',
+      headLabel: 'Raspored elektroda na glavi',
+      error: 'Signal trenutno nije moguće pročitati. Pokušavam ponovo.'
+    },
     baseline: {
       title: 'Podešavanje instrumenta',
-      durationMinute: 'jedan minut',
-      durationSeconds: '{s} sekundi',
-      intro: 'Pre zadatka sledi pet kratkih aktivnosti, svaka traje {duration}. Pratite uputstvo na ekranu i ostanite mirni, bez pokreta glave.',
+      intro: 'Pre zadatka sledi pet kratkih aktivnosti, ukupno oko {duration} minuta. Pratite uputstvo na ekranu i ostanite mirni, bez pokreta glave.',
       introNote: 'Aktivnosti se smenjuju same. Jedan zvučni signal označava kraj jedne i početak sledeće aktivnosti, pa ne morate ništa da kliknete.',
       begin: 'Počni merenje',
       phaseOf: 'Aktivnost {n} od {total}',
@@ -412,6 +456,7 @@ export const translations: Record<Lang, Translations> = {
       timerBodyAuto: 'Ovo je tajmer. U pravoj sesiji pokazuje koliko vremena imate za pregled. U poslednjem minutu postaje crven, a kada vreme istekne, vaša odluka se šalje automatski.',
       labDocTitle: 'Dokumentacija',
       labDocBody: 'Ovde je tehnička dokumentacija projekta i ovog Pull Requesta, podeljena u sekcije. Kliknite na naslov sekcije da je otvorite ili zatvorite; više sekcija može biti otvoreno istovremeno.',
+      labChatBody: 'Ispod dokumentacije je chat sa AI asistentom. Pitanja možete postaviti slobodnim tekstom ili klikom na ponuđena brza pitanja. Asistent odgovara na osnovu koda i opisa PR-a, ali nikad ne kaže da li treba odobriti ili odbaciti PR - tu odluku uvek donosite vi. Dugme „Proširi" u zaglavlju chata ga povećava kada vam treba više prostora. U ovoj probnoj sesiji ne morate ništa da pišete.',
       labSearchBody: 'Ukucajte pojam ovde da pronađete sva mesta gde se pominje u dokumentaciji - strelice vas vode kroz rezultate, a „✕" briše pretragu.',
       labSwitchToAiTitle: 'Prelazimo na AI mode',
       labSwitchToAiBody: 'U nekim sesijama uz dokumentaciju dobijate i AI asistenta. Da biste ga videli uživo, sada ćemo prebaciti ovaj panel: dokumentacija ostaje, a dobijate i dugme „Pitaj AI asistenta" koje otvara chat.',
@@ -452,10 +497,12 @@ export const translations: Record<Lang, Translations> = {
     aiError: '_Error communicating with the AI assistant._',
     chips: [
       'Briefly explain what this PR does',
-      'Are SOLID principles followed?',
-      'Are there any security issues?',
       'How are test cases covered?'
     ],
+    stop: 'Stop',
+    chatStopped: '_[response stopped]_',
+    chatExpand: 'Expand chat',
+    chatCollapse: 'Collapse chat',
 
     expandFileList: 'Expand file list',
     collapseFileList: 'Collapse file list',
@@ -547,11 +594,28 @@ export const translations: Record<Lang, Translations> = {
     studyWaitingUnlock: 'The session can be opened after {time}.',
     studyReviewWaitingTitle: 'The measurement is finished',
     studyReviewWaitingText: 'Please wait for the researcher. The task only starts when they let you begin, and this page will open by itself.',
+    signalCheck: {
+      title: 'Signal check',
+      intro: 'The researcher is fitting the device on your head. Stay still while the signal settles. The measurement only starts once the researcher confirms the signal is good.',
+      contactTitle: 'Electrode contact',
+      contactHint: 'How well each electrode touches the head.',
+      eegTitle: 'EEG signal quality',
+      eegHint: 'How good the recorded signal is.',
+      good: 'good',
+      fair: 'fair',
+      poor: 'poor',
+      unknown: 'unknown',
+      overall: 'Overall',
+      noDevice: 'The device is not connected. Please tell the researcher.',
+      noSignal: 'No signal. Check that the device is on and on the head.',
+      continue: 'Continue',
+      continueHint: 'The researcher presses this button once the signal is stable.',
+      headLabel: 'Electrode positions on the head',
+      error: 'The signal cannot be read right now. Trying again.'
+    },
     baseline: {
       title: 'Instrument setup',
-      durationMinute: 'one minute',
-      durationSeconds: '{s} seconds',
-      intro: 'Before the task there are five short activities, each lasting {duration}. Follow the instructions on the screen and stay still, without moving your head.',
+      intro: 'Before the task there are five short activities, about {duration} minutes in total. Follow the instructions on the screen and stay still, without moving your head.',
       introNote: 'The activities follow one another by themselves. One sound signal marks the end of one activity and the start of the next, so you do not need to click anything.',
       begin: 'Start the measurement',
       phaseOf: 'Activity {n} of {total}',
@@ -619,6 +683,7 @@ export const translations: Record<Lang, Translations> = {
       timerBodyAuto: 'This is the timer. In a real session it shows how much time you have for the review. In the last minute it turns red, and when the time runs out your decision is submitted automatically.',
       labDocTitle: 'Documentation',
       labDocBody: 'Here is the technical documentation of the project and of this Pull Request, split into sections. Click a section title to open or close it; several sections can be open at the same time.',
+      labChatBody: 'Below the documentation is the chat with the AI assistant. You can ask in free text or click one of the suggested quick questions. The assistant answers based on the code and the PR description, but never says whether the PR should be approved or rejected - that decision is always yours. The "Expand" button in the chat header makes it larger when you need more room. In this practice session you do not have to type anything.',
       labSearchBody: 'Type a term here to find every place it is mentioned in the documentation - the arrows step through the results, and "✕" clears the search.',
       labSwitchToAiTitle: 'Switching to AI mode',
       labSwitchToAiBody: 'In some sessions you get an AI assistant next to the documentation. To show it live, we will now switch this panel: the documentation stays, and you also get the "Ask the AI assistant" button that opens a chat.',

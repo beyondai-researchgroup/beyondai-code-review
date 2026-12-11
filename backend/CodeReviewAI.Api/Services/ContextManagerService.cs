@@ -402,12 +402,12 @@ internal sealed class ContextManagerService : IContextManagerService
             : "Pitanja koja su već postavljana — NE predlaži ista ili semantički slična:";
 
         public static string SuggestionsInstruction(string lang, string exclusionBlock) => lang == "en"
-            ? $"Based on this PR and the conversation so far, suggest exactly 4 short and specific questions that the developer might want to ask next.{exclusionBlock}\n\n" +
-              "Return ONLY a JSON array of exactly 4 strings in English, with no additional text, headers, or explanations.\n" +
-              "Example: [\"Question 1?\", \"Question 2?\", \"Question 3?\", \"Question 4?\"]"
-            : $"Na osnovu ovog PR-a i dosadašnjeg razgovora, predloži tačno 4 kratka i konkretna pitanja koja bi programer možda hteo da postavi sledeće.{exclusionBlock}\n\n" +
-              "Vrati ISKLJUČIVO JSON niz od 4 stringa na srpskom jeziku (ekavica), bez ikakvog dodatnog teksta, zaglavlja ili objašnjenja.\n" +
-              "Primer: [\"Pitanje 1?\", \"Pitanje 2?\", \"Pitanje 3?\", \"Pitanje 4?\"]";
+            ? $"Based on this PR and the conversation so far, suggest exactly 2 short and specific questions that the developer might want to ask next. Choose the 2 most relevant ones.{exclusionBlock}\n\n" +
+              "Return ONLY a JSON array of exactly 2 strings in English, with no additional text, headers, or explanations.\n" +
+              "Example: [\"Question 1?\", \"Question 2?\"]"
+            : $"Na osnovu ovog PR-a i dosadašnjeg razgovora, predloži tačno 2 kratka i konkretna pitanja koja bi programer možda hteo da postavi sledeće. Izaberi 2 najrelevantnija.{exclusionBlock}\n\n" +
+              "Vrati ISKLJUČIVO JSON niz od 2 stringa na srpskom jeziku (ekavica), bez ikakvog dodatnog teksta, zaglavlja ili objašnjenja.\n" +
+              "Primer: [\"Pitanje 1?\", \"Pitanje 2?\"]";
 
         public static string ShortSummaryInstruction(string lang, string description) => lang == "en"
             ? "Write a short 2-3 sentence summary of the Pull Request based on the description below.\n\n" +

@@ -1,5 +1,11 @@
 <div class="chat-container">
-  <div class="messages-area" (click)="onMessagesAreaClick($event)">
+  <div
+    #messagesArea
+    class="messages-area"
+    (click)="onMessagesAreaClick($event)"
+    (scroll)="onMessagesScroll()"
+    (wheel)="onMessagesWheel($event)"
+  >
     @if (messages().length === 0) {
       <div class="empty-state">
         <p>{{ t().chatEmpty }}</p>
@@ -23,8 +29,6 @@
         </div>
       </div>
     }
-
-    <div #messagesEnd></div>
   </div>
 
   <div class="chips-row">
@@ -46,7 +50,7 @@
         [value]="inputText()"
         (input)="inputText.set($any($event.target).value)"
         (keydown)="onEnter($event)"
-        [disabled]="streaming() || limitReached()"
+        [disabled]="limitReached()"
         [placeholder]="limitReached() ? t().chatLimitReached : t().chatPlaceholder"
         [attr.maxlength]="maxMessageLength"
         rows="2"
@@ -58,12 +62,20 @@
         >{{ inputText().length }}/{{ maxMessageLength }}</span>
       }
     </div>
-    <button
-      class="send-btn"
-      type="button"
-      [disabled]="sendDisabled()"
-      (click)="send()"
-    >{{ t().send }}</button>
+    @if (streaming()) {
+      <button
+        class="send-btn send-btn--stop"
+        type="button"
+        (click)="stop()"
+      >{{ t().stop }}</button>
+    } @else {
+      <button
+        class="send-btn"
+        type="button"
+        [disabled]="sendDisabled()"
+        (click)="send()"
+      >{{ t().send }}</button>
+    }
   </div>
 
   <div class="disclaimer-footer">

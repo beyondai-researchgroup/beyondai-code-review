@@ -46,10 +46,13 @@ Sve lokalne aplikacije moraju koristiti **istu bazu kao admin** (`Study__Databas
 1. Učesnik je u laboratoriji, uređaj je postavljen. Na stranici **EEG uživo** proverite da su sve elektrode zelene.
 2. Na stranici učesnika (Učesnici, klik na učesnika) kliknite **Otvori sesiju**. Otvara se novi tab sa Code Review aplikacijom i ličnim linkom.
    Dugme je zaključano dok prethodna sesija nije završena i dok ne prođe minimalni razmak (podrazumevano 120 minuta, podesivo u koraku protokola).
-3. Učesnik prolazi vođeni baseline: oči otvorene, oči zatvorene, pauza, čitanje u tišini, prekucavanje teksta (po 1 minut). Aplikacija sama šalje markere
+3. **Provera signala** (samo istraživanje sa EEG-om; na početku laboratorijskog dana, pre Introa, i pre Sesije 2; Sesija 1 posle Introa je nema): učesnik na svom ekranu vidi samo dve glave (kontakt elektroda i kvalitet EEG signala, uživo po elektrodi).
+   Kad je signal stabilan, **vi** kliknete **Nastavi** na učesnikovom ekranu. Dugme se odbija dok uređaj nije povezan sa portalom. Dugme „Pusti na review“ u adminu čeka da se provera i podešavanje završe.
+   Isključuje se u koraku protokola (`signalCheck: false`).
+4. Učesnik prolazi vođeno podešavanje instrumenta: oči otvorene, oči zatvorene, pauza (30 s), čitanje u tišini, prekucavanje teksta (ostale faze po 1 minut, ukupno 4:30). Aplikacija sama šalje markere
    `BASELINE_<FAZA>_START/END` i pokreće novi EEG fajl. Faze se smenjuju same: jedan isti zvučni signal označava kraj jedne i početak sledeće (učesnik ne klika ništa posle prvog "Počni merenje"). Početak svake faze se računa od trenutka signala, a prvih 5 s svake faze se ionako izostavlja iz analize.
-4. Posle baseline-a učesnik radi review (režim i PR prema sekvenci njegove grupe), pa NASA-TLX i kratak upitnik o sesiji. Recorder se pauzira (ne gasi).
-5. Posle sesije 2 učesnik se odmah vodi na završni upitnik (korak Upitnik sa uključenim "Otvori odmah").
+5. Posle baseline-a učesnik radi review (režim i PR prema sekvenci njegove grupe), pa NASA-TLX i kratak upitnik o sesiji. Recorder se pauzira (ne gasi).
+6. Posle sesije 2 učesnik se odmah vodi na završni upitnik (korak Upitnik sa uključenim "Otvori odmah").
 
 ## Posle sesije
 

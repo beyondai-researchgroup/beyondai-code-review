@@ -1,0 +1,50 @@
+<section class="signal" data-testid="signal-check">
+  <h1 class="signal-title">{{ copy().title }}</h1>
+  <p class="signal-text">{{ copy().intro }}</p>
+
+  @if (status() && !connected()) {
+    <p class="signal-alert" role="alert" data-testid="signal-no-device">{{ copy().noDevice }}</p>
+  } @else if (noSignal()) {
+    <p class="signal-alert" role="status" data-testid="signal-no-signal">{{ copy().noSignal }}</p>
+  } @else if (failed()) {
+    <p class="signal-alert" role="status">{{ copy().error }}</p>
+  }
+
+  <div class="signal-grid">
+    @for (card of cards(); track card.id) {
+      <article class="signal-card" [attr.data-testid]="'signal-' + card.id">
+        <h2 class="signal-card__title">{{ card.title }}</h2>
+        <p class="signal-card__hint">{{ card.hint }}</p>
+        <svg class="head" viewBox="0 0 220 250" role="img" [attr.aria-label]="copy().headLabel">
+          <ellipse class="head__skull" cx="110" cy="132" rx="88" ry="98" />
+          <path class="head__skull" d="M92 38 L110 10 L128 38" />
+          <ellipse class="head__skull" cx="20" cy="132" rx="7" ry="20" />
+          <ellipse class="head__skull" cx="200" cy="132" rx="7" ry="20" />
+          @for (e of card.d.electrodes; track e.name) {
+            <g [attr.transform]="'translate(' + e.x + ',' + e.y + ')'">
+              <circle [class]="'head__node head__node--' + e.level" r="19" [attr.data-level]="e.level" />
+              <text class="head__name" [class.head__name--unknown]="e.level === 'unknown'" text-anchor="middle" dy="4">{{ e.name }}</text>
+            </g>
+          }
+        </svg>
+        <ul class="signal-list">
+          @for (e of card.d.electrodes; track e.name) {
+            <li>
+              <span [class]="'dot dot--' + e.level"></span>
+              <strong>{{ e.name }}</strong>
+              <span class="signal-list__word">{{ levelWord(e.level) }}</span>
+            </li>
+          }
+        </ul>
+        @if (card.d.overall !== null) {
+          <p class="signal-overall">{{ copy().overall }}: {{ card.d.overall }}%</p>
+        }
+      </article>
+    }
+  </div>
+
+  <div class="signal-actions">
+    <button type="button" class="signal-btn" data-testid="signal-continue" [disabled]="busy()" (click)="proceed()">{{ copy().continue }}</button>
+    <p class="signal-note">{{ copy().continueHint }}</p>
+  </div>
+</section>

@@ -97,6 +97,7 @@ export class AppComponent {
   }
 
   closeHybridChat(): void {
+    if (this.chatExpanded()) this.restoreChatLayout();
     this.hybridChatOpen.set(false);
     this.logActivity('HybridChatClosed');
   }
@@ -123,7 +124,60 @@ export class AppComponent {
 
   /** Hybrid mode only — the docs/chat split within .hybrid-panel-stack, draggable via the
    *  horizontal divider between them. Persists across chat close/reopen within the session. */
-  readonly hybridDocsHeightPct = signal(50);
+  readonly hybridDocsHeightPct = signal(30);
+
+  /** The chat is temporarily given most of the screen ("Proširi"); the layout it came from, so "Smanji" restores it exactly. */
+  readonly chatExpanded = signal(false);
+  private layoutBeforeExpand: { left: number; right: number; docs: number } | null = null;
+
+  /**
+   * Starting layout of a review. The diff of the first file is open from the start and the documentation (Report), the chat (AI) or
+   * both (Hybrid: documentation above, chat below) sit next to it, so the participant has the code and the help side by side.
+   */
+  private applyDefaultLayout(mode: ReviewMode): void {
+    this.chatExpanded.set(false);
+    this.layoutBeforeExpand = null;
+    this.fileListCollapsed.set(false);
+    this.diffCollapsed.set(false);
+    this.chatCollapsed.set(false);
+    if (mode === ReviewMode.Hybrid) {
+      this.leftWidth.set(14);
+      this.rightWidth.set(48);
+      this.hybridDocsHeightPct.set(30);
+    } else {
+      this.leftWidth.set(16);
+      this.rightWidth.set(42);
+    }
+  }
+
+  /** "Proširi" / "Smanji" in the chat header: the chat takes about 70% of the width (in the Hybrid mode the documentation shrinks to a strip), a second click restores. */
+  toggleChatExpanded(): void {
+    if (this.chatExpanded()) {
+      this.restoreChatLayout();
+      this.logActivity('PanelResized', 'chat: collapsed');
+      return;
+    }
+    this.layoutBeforeExpand = { left: this.leftWidth(), right: this.rightWidth(), docs: this.hybridDocsHeightPct() };
+    if (this.reviewMode() === ReviewMode.Hybrid) {
+      this.rightWidth.set(64);
+      this.hybridDocsHeightPct.set(12);
+    } else {
+      this.rightWidth.set(70);
+    }
+    this.chatExpanded.set(true);
+    this.logActivity('PanelResized', 'chat: expanded');
+  }
+
+  private restoreChatLayout(): void {
+    const before = this.layoutBeforeExpand;
+    if (before) {
+      this.leftWidth.set(before.left);
+      this.rightWidth.set(before.right);
+      this.hybridDocsHeightPct.set(before.docs);
+    }
+    this.layoutBeforeExpand = null;
+    this.chatExpanded.set(false);
+  }
 
   private activeResizer: 'left' | 'mid' | 'hybrid-vert' | null = null;
   private resizeStartX = 0;
@@ -173,7 +227,7 @@ export class AppComponent {
     if (this.activeResizer === 'hybrid-vert') {
       if (!this.resizeContainerH) return;
       const deltaPct = ((event.clientY - this.resizeStartY) / this.resizeContainerH) * 100;
-      const MIN = 20;
+      const MIN = 10;
       const next = Math.min(100 - MIN, Math.max(MIN, this.resizeStartDocsPct + deltaPct));
       this.hybridDocsHeightPct.set(next);
       return;
@@ -287,6 +341,10 @@ export class AppComponent {
     this.selectedFileName.set(null);
     this.showDescription.set(false);
     this.hybridChatOpen.set(false);
+    this.applyDefaultLayout(event.reviewMode);
+    // The diff of the first file is open from the start (and the documentation or the chat next to it), whatever the mode.
+    const firstFile = event.summary.files[0]?.fileName ?? null;
+    if (firstFile) this.onFileSelected(firstFile);
 
     // Reference-review queue: the time to the decision is measured from the moment the PR is on screen.
     if (this.studyState.state()?.queue) this.sessionService.reviewOpened(event.sessionId);
@@ -307,8 +365,9 @@ export class AppComponent {
   private switchToMode(mode: ReviewMode): void {
     const id = this.sessionId();
     if (!id) return;
+    if (this.reviewMode() === mode) return;
     this.sessionService.switchMode(id, mode).subscribe({
-      next: () => { this.reviewMode.set(mode); this.logActivity('ModeSwitched', mode); },
+      next: () => { this.reviewMode.set(mode); this.applyDefaultLayout(mode); this.logActivity('ModeSwitched', mode); },
       error: err => console.error('[Tour] Mode switch failed:', err),
     });
   }
@@ -458,12 +517,7 @@ export class AppComponent {
         beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(false); },
       },
       { target: '.diff-viewer', placement: 'left', title: tt.quoteTitle, body: tt.quoteBody, beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(true); } },
-      { target: '.hybrid-panel-stack__chat', placement: 'left', title: tt.chatTitle, body: tt.chatBody, beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(true); } },
-      {
-        target: '.input-row', placement: 'top', title: tt.askQuestionTitle, body: tt.askQuestionBody, interactive: true,
-        beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(true); },
-        canAdvance: () => !!this.hybridChatRef && this.hybridChatRef.userMessageCount() >= 1 && !this.hybridChatRef.streaming(),
-      },
+      { target: '.hybrid-panel-stack__chat', placement: 'left', title: tt.chatTitle, body: tt.labChatBody, beforeShow: () => { this.switchToMode(ReviewMode.Hybrid); this.hybridChatOpen.set(true); } },
     ];
     const timer: TourStep[] = this.timerMinutes() === null ? [] : [
       { target: '.study-timer-bar', placement: 'bottom', title: tt.timerTitle, body: this.timerContinues() ? tt.timerBody : tt.timerBodyAuto },

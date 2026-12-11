@@ -3865,6 +3865,37 @@ Two Word documents with comments (Downloads: `upitnici-pitanja-i-odgovori-vm.doc
 - **Not applied / decided by me, to confirm:** Nebojsa's question whether the closing questionnaire should also ask about NASA-TLX clarity was left as "Pull Request tasks only" (his own edit); the explanation of the AI attitude is optional; the post-session free-text question was dropped; the "1-2 years" bucket replaces "1 to 3" (so it does not overlap "3-5"); the "AI assistant" option of the preference question stays although the demo does not use the classic AI mode.
 - **Verified** (real servers, throwaway participants and research): `demographic-conditions-test.mjs` 23 API checks, `ui-demographic-conditions.mjs` 20 browser checks (participant form, admin editor, preview), `ui-post-session-v2.mjs` 60 checks (API validation, three session types, classic stays version 1, admin row), production builds of admin, demographics and NASA-TLX, `npm run audit:scope` 42/42.
 
+### Izmene posle prve lab grupe: provera signala, chat, dokumentacija, EEG uživo (2026-12-09, local only; migracija 068 nije na Neon-u)
+
+Devet izmena pred drugu grupu ispitanika. Sve radi lokalno (lab dan koristi lokalne aplikacije); Neon, commit i deploy čekaju odobrenje.
+
+- **Provera signala pre podešavanja instrumenta** (`Sql/068_signal_check.sql`: `ParticipantSession.SignalCheckDoneAt`): kad istraživač otvori sesiju, učesnik prvo vidi stranicu sa dve "glave"
+  (Contact Quality i EEG Quality po elektrodi, uživo, reč uz svaku boju, bez koeficijenata) i dugmetom **Nastavi** koje klikne istraživač na ekranu učesnika; tek onda sledi početni ekran podešavanja.
+  Pojavljuje se kad istraživanje ima `UsesEeg` i korak nije isključio (`Config.signalCheck: false`): na početku dana (Intro, ili Sesija 1 kad nema Introa) i pre Sesije 2; Sesija 1 posle Introa je nema.
+  CR backend: `IEegSignal` (`Services/EegSignal.cs`, GET admin `/api/protocol-engine/eeg-signal` sa `X-Engine-Secret`; učesnik nikad ne dodiruje hub, vidi samo kvalitet po elektrodi, bez id-a i sirovih okvira),
+  `LabGate`/`GetLabGateAsync` računaju `SignalCheckEnabled/Done`, login vraća `signalCheckPending` (ispred `baselinePending`), `POST /api/study/signal/status` i `/signal/complete` (409 `EEG_NOT_CONNECTED` kad uređaj nije povezan),
+  `SIGNAL_CHECK_REQUIRED` (409) u baseline rutama i `start-review`. Frontend: `features/signal-check/`, tokeni `--eeg-good/fair/poor` u `styles.scss`, grana u `study-login`.
+  Admin: stanje `SIGNAL_CHECK` (`lab-sessions.mjs` `signalCheckApplies`, `computeLabStates`, `computeIntroState`), sub-korak `SIGNAL` na vremenskoj liniji učesnika, "Pusti na review" odbija dok traje (`SIGNAL_CHECK_NOT_DONE`),
+  povlačenje sesije briše `SignalCheckDoneAt`; `hub.mjs`/`state.mjs` imaju `hooks.setMonitoring`/`ensureMonitoringOn` (poziv `eeg-signal` uključuje praćenje ako ga je neko pauzirao).
+- **Pauza u podešavanju instrumenta 30 s** (ukupno 4:30): `BaselinePhases.DurationFor/MinSecondsToEnd/Durations` (REST 30 s, najraniji kraj 25 s, ostale 60 s/55 s), status vraća `durations`, frontend meri po fazi;
+  `scripts/lab.mjs` više ne preglasava `Baseline__PhaseSeconds`; `insight5.mjs` `REST_FALLBACK_MS`.
+- **AI chat**: ne vraća na dno dok AI piše (`autoScroll`, 80 px od dna), dugme **Zaustavi** prekida odgovor (sačuvan sa oznakom `_[odgovor prekinut]_`, `ChatStopped` događaj, `ChatGate` semafor po sesiji
+  da sledeća poruka sačeka), dva predložena pitanja umesto četiri (backend prompt "tačno 2" + `Take(2)`, frontend `slice(0, 2)`), prošireni chat dugmetom Proširi/Smanji (AI 70%, Hybrid sažima dokumentaciju).
+- **Raspored pri otvaranju moda**: prvi fajl se otvara odmah (`onPrLoaded` → `onFileSelected`, `FileListComponent` ima `selected` ulaz); Report fajlovi 16 | diff 42 | dokumentacija 42, AI 16 | 42 | chat 42,
+  AI mode (Hybrid) 14 | 38 | desna kolona 48 (dokumentacija iznad, chat ispod 40/60).
+- **Tehnička dokumentacija** za PR-ove kandidate (5 do 14): ista za svaki PR, 17 sekcija: izbačeni "Strategija testiranja" i "Plan daljeg razvoja", dodata poslednja sekcija **Standardi i smernice**
+  (Redis lockovi, EF Core DbContext, RFC 9110 §9.2, RFC 6962 §2.1, NIST FIPS 180-4/SP 800-131A, OWASP API Top 10 2023, OWASP Logging/ASVS V7, CWE-390/532), bez zaključka za PR. Ostali PR-ovi i Intro dokumentacija nepromenjeni
+  (18 sekcija, ids prvih 13 sekcija isti). `HybridSectionEngagement` redovi iz ranijih sesija imaju staru numeraciju, analiza ide po naslovu.
+- **EEG uživo**: pločice dobile semafor (traka i tačka uz reč) i treću pločicu, frontalnu asimetriju; granice u jednom bloku, `src/app/eeg-live/eeg-thresholds.ts` (engagement zeleno ≥ 0,40, crveno < 0,25; cognitive load zeleno < 2,
+  crveno ≥ 4,5; asimetrija po apsolutnoj vrednosti zeleno < 1, crveno > 3; histereza 10%). Ispod pločica je **poslednja aktivnost učesnika** (Kod: fajl, Dokumentacija: sekcija, AI chat: piše poruku, Opis PR-a, Odluka):
+  CR backend `ILiveActivityNotifier` (`LiveActivityNotifier.cs`, kanal od 64, spaja kucanje u chatu na najviše jedno u 2 s, šalje samo vrstu i naziv fajla/sekcije, nikad tekst poruke, samo uz `AdminDashboard:EngineSecret`)
+  pozvan iz `ActivityLogService.LogEvent` → admin `POST /api/protocol-engine/live-activity` → `state.lastActivity` → `snapshot().lastActivity` (samo dok snima isti učesnik, briše se kad se snimanje završi ili recorder prekine vezu).
+- **Provereno** na kopiji baze sa pravim serverima (admin, CR backend, oba frontenda) i lažnim rekorderom: `docs/demo/signal-check-test.mjs` (32 provere), `ui-signal-check.mjs` (23, tamna i svetla tema),
+  `baseline-rest-test.mjs` (5), `ui-review-changes.mjs` (23: raspored po modovima, prošireni chat, dva predloga, scroll gore, Zaustavi i nova poruka, nova sekcija dokumentacije), `ui-eeg-live-traffic.mjs` (semafor i poslednja aktivnost, sr i en);
+  `dotnet test` 82/82, `npm run audit:scope` 44/44, produkcijski build CR i admina. `dry-run-helpers.mjs` ima `PSQL_DB`, `dry-3-baseline-ui.mjs` zna za proveru signala i pauzu od 30 s.
+- **Za Neon (tek po odobrenju)**: backup, pa `068_signal_check.sql` PRE sledećeg "Prenesi u Neon" (prenos upoređuje sve kolone `ParticipantSession`) i pre deploy-a admina; zatim CR backend (Azure slika), CR frontend i admin.
+  Lokalne baze `beyondai_dev`, `beyondai_lab` i `beyondai_trial_lab` već imaju kolonu.
+
 ### Next planned improvements
 - Add a `UserSecretsId` reminder to the README / onboarding docs
 - Persist session ID in `sessionStorage` so a browser refresh reconnects to the same session
@@ -4087,3 +4118,8 @@ It can be used at several points of one protocol (e.g. before each of two lab se
   Restart the admin API (4312) after pulling this.
 
 - **Rezultati sesija (2026-12-04, local only)**: nova stranica u meniju Rezultati ("Rezultati sesija", prva stavka, samo za PROTOCOL istraživanje sa laboratorijskim Code Review korakom: `StudyConfigStoreService.protocolLabMode`). `/results/sessions` je tabela svih laboratorijskih sesija svih ispitanika (jedan red po ispitaniku i sesiji, bez Introa): ID i šifra, grupa, sesija i PR, uslov (Report / AI mode / AI klasični), kompaktni čipovi rezultata (odluka, vreme, TLX, upitnik, EEG), filteri (uslov, pretraga, "Samo završene" uključeno), vidljivo dugme "Detalji" i klik na red, osvežava se na 10 s. `/results/sessions/:participantId?session=<id>` prikazuje punu karticu rezultata i EEG (baseline odvojen od sesije) uz izbor sesije (segmentirano dugme, `session` u URL-u). Podaci iz postojećih ruta (`protocol-progress` matrica i timeline), bez izmena servera. Lab stranica ima u bloku detalja link "Pun prikaz u rezultatima (sa EEG-om)". Test: `docs/demo/ui-results-sessions.mjs` (17 provera, sr/en, tamna/svetla). Gotcha: `ng serve` zna da ostane na starom neuspelom buildu posle brzih izmena, dodirni fajl da pokrene rebuild.
+
+- **Intro tura u laboratoriji, veći Hybrid chat, žuti semafor (2026-12-09, local only)**: tura `buildLabIntroTourSteps` više nema korak u kome ispitanik piše poruku AI chatu (samo prikaz chata, tekst `labChatBody` pominje dugme Proširi); prebacivanje moda u turi (`switchToMode`) preskače isti mod i primenjuje podrazumevani raspored novog moda. Hybrid: dokumentacija 30% / chat 70% desne kolone (`hybridDocsHeightPct = 30`). EEG uživo: srednji nivo pločica je jasno žut (`--eeg-yellow`, tamna #facc15 / svetla #e0b000; glave elektroda i dalje koriste narandžasti `--eeg-fair`). `ng build` produkcija čist za CR i admin; testovi sa pravim serverima nisu ponovo pokretani.
+
+- **EEG: engagement/load uživo prema baseline-u i jedna mera opterećenja (2026-12-11, local only)**: pločice na stranici EEG uživo porede prosek poslednjih 40 s sa baseline-om iste osobe (otvorene oči, median ± 0,5 SD; izvori u `admin-dashboard-andrejkatin/docs/eeg-live-lan.md`), bez fiksnih pragova.
+  Cognitive load (CLI) je svuda **frontalni theta (AF3, AF4) prema Pz alpha** (`computeIndices` -> `computePrimaryLoad` u `server/eeg/insight5.mjs`): uživo, sačuvani rezultati sesija, stari klasični prikaz i izvoz. Ranije napomene o theta/alpha na AF3 i AF4 su zastarele. Prosek je osetljiv na skokove kad je Pz alpha blizu nule.

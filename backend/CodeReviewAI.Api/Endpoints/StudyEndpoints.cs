@@ -176,6 +176,8 @@ internal static partial class StudyEndpoints
             timerContinues = state.TimerContinues,
             isTestParticipant = state.IsTestParticipant,
             // Laboratory design: the guided baseline (5 phases) has to be recorded before the review can start.
+            // Laboratory design: the signal check (two head diagrams while the device is put on) comes before the instrument setup.
+            signalCheckPending = state.SignalCheckPending,
             baselinePending = state.BaselinePending,
             // Laboratory design: the baseline is done but the researcher has not let the participant start the review yet.
             reviewPending = state.ReviewPending,
@@ -223,6 +225,8 @@ internal static partial class StudyEndpoints
             return Results.BadRequest(new { error = "Instrument setup required.", detail = "The researcher hasn't finished the instrument setup for this participant yet." });
         if (state.WaitingForResearcher)
             return Results.Conflict(new { error = "WAITING_FOR_RESEARCHER", detail = "The researcher has not opened this session yet." });
+        if (state.SignalCheckPending)
+            return Results.Conflict(new { error = "SIGNAL_CHECK_REQUIRED", detail = "The signal check of this session has not been confirmed yet." });
         if (state.BaselinePending)
             return Results.BadRequest(new { error = "BASELINE_REQUIRED", detail = "The instrument setup of this session is not finished yet." });
         if (state.ReviewPending)
@@ -292,7 +296,8 @@ internal static partial class StudyEndpoints
             session.ParticipantId = participantId;
             session.StudySessionId = state.SessionId!.Value;
             session.IsTestParticipant = state.IsTestParticipant;
-            session.ActivityLogFilePath = activityLog.CreateLog(session.Id, participantId, state.SessionId!.Value, reviewMode);
+            var setup = await study.GetSetupActivityAsync(participantId, state.SessionId!.Value, CancellationToken.None);
+            session.ActivityLogFilePath = activityLog.CreateLog(session.Id, participantId, state.SessionId!.Value, reviewMode, setup);
             session.LastActivityAt = DateTime.UtcNow;
             await sessions.UpdateSessionAsync(session);
 

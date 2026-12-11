@@ -12,9 +12,10 @@ internal static class StaticReportContent
     public static string Get(string lang) => lang == "en" ? En : Sr;
 
     /// <summary>
-    /// Returns the documentation for the PR of a session. The candidate PRs #5 to #14 get the extended variant
-    /// (three added sentences and a "Reference standards and guidelines" subsection, all inside existing sections, so the
-    /// number of <c>##</c> sections and their positional ids do not change); every other PR gets exactly <see cref="Get(string)"/>.
+    /// Returns the documentation for the PR of a session. The candidate PRs #5 to #14 all get the same extended variant: a few added
+    /// sentences inside existing sections, two sections that do not help judge a Pull Request left out (testing strategy, roadmap), and
+    /// one "Standards and guidelines" section at the end (the ids of the first 13 sections do not change); every other PR gets exactly
+    /// <see cref="Get(string)"/>.
     /// </summary>
     public static string Get(string lang, string? owner, int? prNumber) =>
         StaticSummaryContent.IsCandidate(owner, prNumber)
@@ -30,11 +31,11 @@ internal static class StaticReportContent
         apiAdd: " Identitet korisnika Gateway prosleđuje servisima isključivo u zaglavlju `sub`; servisi ne prihvataju identitet iz putanje ni iz tela zahteva. Pozivi koji menjaju stanje (npr. zaključavanje novčanika) ne izlažu se spolja.",
         row: "| DELETE | `/api/wallets/{address}/lock` | Interni poziv — oslobađa zaključavanje novčanika |",
         rowAdd: "\n| GET | `/api/wallets/{address}/tokens/{tokenType}` | Interni poziv — vraća tokene za transakciju i zaključava novčanik |",
-        next: "## Model podataka",
-        standards: """
-            ### Referentni standardi i smernice
+        removeSections: ["## Strategija testiranja", "## Plan daljeg razvoja"],
+        standardsSection: """
+            ## Standardi i smernice
 
-            Pored standarda heširanja iz prethodnog odeljka, sistem se oslanja na sledeće javne standarde i smernice.
+            Sistem i njegov razvoj oslanjaju se na sledeće javne standarde i smernice. Standardi heširanja detaljnije su opisani u odeljku Bezbednosna razmatranja.
 
             | Standard / smernica | Šta propisuje | Gde se primenjuje u sistemu |
             |---|---|---|
@@ -42,6 +43,7 @@ internal static class StaticReportContent
             | Microsoft, Entity Framework Core | `DbContext` nije bezbedan za istovremeni pristup iz više niti; paralelne operacije nad istom instancom nisu podržane, a svaki paralelni zadatak koristi sopstvenu instancu | Pristup bazi u TransactionMS-u |
             | RFC 9110 (HTTP semantika), odeljak 9.2 | `GET` je bezbedan metod (semantika je u suštini samo za čitanje); automatsko ponavljanje zahteva dozvoljeno je samo za idempotentne metode | Dizajn ruta, politike ponovnog pokušaja |
             | RFC 6962 (Certificate Transparency), odeljak 2.1 | Merkelovo stablo: neparan čvor se ne duplira, a levo podstablo je uvek popunjeno | Merkelov koren i validaciona putanja |
+            | NIST FIPS 180-4, SP 800-131A | SHA-256 je minimum za nove sisteme; MD5 i SHA-1 se ne koriste za bezbednosne namene | Heširanje tokena i Merkelovo stablo |
             | OWASP API Security Top 10 (2023) | API1 autorizacija na nivou objekta, API3 na nivou svojstava objekta, API4 neograničena potrošnja resursa, API5 autorizacija na nivou funkcije | API Gateway i servisi |
             | OWASP Logging Cheat Sheet, ASVS V7 | Beležiti bezbednosno relevantne događaje, uključujući greške validacije ulaza; ne beležiti osetljive podatke u čistom tekstu | Revizorski trag (NF6) |
             | CWE-390, CWE-532 | Greška koja je uočena, a na koju se ne reaguje; osetljive informacije upisane u log | Obrada grešaka i logovanje |
@@ -56,11 +58,11 @@ internal static class StaticReportContent
         apiAdd: " The user's identity is passed on by the Gateway to the services only in the `sub` header; services do not accept identity from the path or the request body. Calls that change state (e.g. wallet locking) are not exposed externally.",
         row: "| DELETE | `/api/wallets/{address}/lock` | Internal call — releases a wallet lock |",
         rowAdd: "\n| GET | `/api/wallets/{address}/tokens/{tokenType}` | Internal call — returns the tokens for a transaction and locks the wallet |",
-        next: "## Data Model",
-        standards: """
-            ### Reference Standards and Guidelines
+        removeSections: ["## Testing Strategy", "## Roadmap"],
+        standardsSection: """
+            ## Standards and Guidelines
 
-            In addition to the hashing standards in the previous section, the system relies on the following public standards and guidelines.
+            The system and its development rely on the following public standards and guidelines. The hashing standards are described in more detail in the Security Considerations section.
 
             | Standard / guideline | What it prescribes | Where it applies in the system |
             |---|---|---|
@@ -68,17 +70,18 @@ internal static class StaticReportContent
             | Microsoft, Entity Framework Core | `DbContext` is not safe for concurrent use from multiple threads; parallel operations on the same instance are not supported, and each parallel task uses its own instance | Database access in TransactionMS |
             | RFC 9110 (HTTP Semantics), section 9.2 | `GET` is a safe method (its semantics are essentially read-only); automatic retry of a request is allowed only for idempotent methods | Route design, retry policies |
             | RFC 6962 (Certificate Transparency), section 2.1 | Merkle tree: an unpaired node is not duplicated, and the left subtree is always full | Merkle root and validation path |
+            | NIST FIPS 180-4, SP 800-131A | SHA-256 is the minimum for new systems; MD5 and SHA-1 are not used for security purposes | Token hashing and the Merkle tree |
             | OWASP API Security Top 10 (2023) | API1 object level authorization, API3 object property level authorization, API4 unrestricted resource consumption, API5 function level authorization | API Gateway and services |
             | OWASP Logging Cheat Sheet, ASVS V7 | Log security-relevant events, including input validation failures; do not log sensitive data in plain text | Audit trail (NF6) |
             | CWE-390, CWE-532 | An error condition that is detected but not acted on; sensitive information written to a log | Error handling and logging |
             """));
 
     /// <summary>
-    /// Applies the six insertions to one language of the documentation. Each anchor must occur exactly once, otherwise
+    /// Applies the four insertions, removes the given sections and appends the standards section to one language of the documentation. Each anchor must occur exactly once, otherwise
     /// the documentation was edited and this variant has to be revisited (a unit test builds both languages).
     /// </summary>
     private static string Extend(string text, string wallet, string walletAdd, string mechanism, string mechanismAdd,
-        string api, string apiAdd, string row, string rowAdd, string next, string standards)
+        string api, string apiAdd, string row, string rowAdd, string[] removeSections, string standardsSection)
     {
         var nl = text.Contains("\r\n") ? "\r\n" : "\n";
         string Fix(string s) => nl == "\n" ? s : s.Replace("\n", nl);
@@ -96,10 +99,25 @@ internal static class StaticReportContent
         text = InsertAfter(text, api, apiAdd);
         text = InsertAfter(text, row, rowAdd);
 
-        var n = text.IndexOf(next, StringComparison.Ordinal);
-        if (n < 0 || text.IndexOf(next, n + next.Length, StringComparison.Ordinal) >= 0)
-            throw new InvalidOperationException($"Documentation anchor must occur exactly once: {next}");
-        return text.Insert(n, Fix(standards) + nl + nl);
+        // Sections that do not help a participant judge a Pull Request are left out; the standards go into one section of their own at the end,
+        // so the ids (section-N) of everything before it stay the same and only the sections after the removed ones move up.
+        foreach (var heading in removeSections)
+            text = RemoveSection(text, heading, nl);
+
+        return text.TrimEnd() + nl + nl + Fix(standardsSection).TrimEnd() + nl;
+    }
+
+    /// <summary>Removes one <c>##</c> section (its heading line up to the next <c>##</c> heading, or the end); the heading must occur exactly once.</summary>
+    private static string RemoveSection(string text, string heading, string nl)
+    {
+        var marker = nl + heading + nl;
+        var i = text.IndexOf(marker, StringComparison.Ordinal);
+        if (i < 0 || text.IndexOf(marker, i + marker.Length, StringComparison.Ordinal) >= 0)
+            throw new InvalidOperationException($"Documentation section must occur exactly once: {heading}");
+        var start = i + nl.Length;
+        var next = text.IndexOf(nl + "## ", start + heading.Length, StringComparison.Ordinal);
+        var end = next < 0 ? text.Length : next + nl.Length;
+        return text.Remove(start, end - start);
     }
 
     private const string Sr = """

@@ -14,7 +14,7 @@ for (const [lang, theme] of [['sr', 'dark'], ['en', 'light']]) {
   page.on('pageerror', (e) => errors.push(e.message));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|avatar/i.test(m.text())) errors.push(m.text()); });
   await page.addInitScript(([t, r, id, l, th]) => { localStorage.setItem('admin-token', t); localStorage.setItem('admin-researcher', JSON.stringify(r)); localStorage.setItem('admin-lang', l); localStorage.setItem('admin-theme', th); sessionStorage.setItem('admin-selected-research', String(id)); }, [token, researcher, String(RID), lang, theme]);
-  await page.goto(`http://localhost:4302/participants/${PID}`);
+  await page.goto(`${process.env.ADMIN_FE ?? 'http://localhost:4302'}/participants/${PID}`);
   await page.waitForSelector('.eeg-session-tabs', { timeout: 30000 });
   await page.locator('.eeg-session-tabs button').nth(1).click(); // Report = session 3
   await page.waitForSelector('[data-testid="eeg-baseline"]', { timeout: 30000 });

@@ -51,6 +51,8 @@ export interface StudyLoginResponse {
    *  minimum gap after the previous session ends, only present while that is still ahead. */
   waitingForResearcher?: boolean;
   unlockAt?: string | null;
+  /** Laboratory design: the session is open but the headset signal still has to be checked (before the baseline). */
+  signalCheckPending?: boolean;
   /** Laboratory design: the session is open but its guided baseline (5 phases) has to be recorded first. */
   baselinePending?: boolean;
   /** Laboratory design: the baseline is done but the researcher has not let the participant start the review yet. */
@@ -58,6 +60,22 @@ export interface StudyLoginResponse {
   labSession?: boolean;
   /** Reference-review queue (one person reviews several PRs, each started by themselves). */
   queue?: StudyQueueInfo | null;
+}
+
+/** Quality per electrode: channels 0 to 4 (4 best), levels good/fair/poor, overall 0 to 100, ageMs = how old the last reading is. */
+export interface SignalQualityDto {
+  channels: Record<string, number | null> | null;
+  levels: Record<string, string | null> | null;
+  overall: number | null;
+  ageMs: number | null;
+}
+
+/** Answer of the signal-check status call (done = this session's check is already finished). */
+export interface SignalStatusResponse {
+  done: boolean;
+  connected?: boolean;
+  contact?: SignalQualityDto | null;
+  eegQuality?: SignalQualityDto | null;
 }
 
 export type BaselinePhaseName = 'EYES_OPEN' | 'EYES_CLOSED' | 'REST' | 'READING' | 'TYPING';
@@ -68,7 +86,10 @@ export interface BaselineStatusResponse {
   sessionId: number;
   sessionName: string;
   order: BaselinePhaseName[];
+  /** Length of a normal phase; the pause is shorter, see `durations`. */
   durationSeconds: number;
+  /** Length of every phase by name (seconds). Older backends do not send it. */
+  durations?: Partial<Record<BaselinePhaseName, number>>;
   done: boolean;
   phases: { phase: BaselinePhaseName; startedAt: string; endedAt: string | null; typedChars: number | null }[];
   /** Present on the status answer: does the research need the EEG device and is it connected now? */
@@ -409,6 +430,16 @@ export class SessionService {
       `${environment.apiUrl}/study/link-login`,
       { token }
     );
+  }
+
+  /** Live headset signal for the check page shown before the baseline (contact quality and EEG quality per electrode). */
+  signalStatus(participantId: string, linkToken: string | null): Observable<SignalStatusResponse> {
+    return this.http.post<SignalStatusResponse>(`${environment.apiUrl}/study/signal/status`, { participantId, linkToken });
+  }
+
+  /** The researcher judged the signal stable (clicked "Continue" on the participant's screen): the baseline may start. */
+  signalComplete(participantId: string, linkToken: string | null): Observable<{ done: boolean }> {
+    return this.http.post<{ done: boolean }>(`${environment.apiUrl}/study/signal/complete`, { participantId, linkToken });
   }
 
   /** Where the guided baseline of the participant's current laboratory session stands. */
