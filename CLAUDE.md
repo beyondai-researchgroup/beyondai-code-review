@@ -4123,3 +4123,11 @@ It can be used at several points of one protocol (e.g. before each of two lab se
 
 - **EEG: engagement/load uživo prema baseline-u i jedna mera opterećenja (2026-12-11, local only)**: pločice na stranici EEG uživo porede prosek poslednjih 40 s sa baseline-om iste osobe (otvorene oči, median ± 0,5 SD; izvori u `admin-dashboard-andrejkatin/docs/eeg-live-lan.md`), bez fiksnih pragova.
   Cognitive load (CLI) je svuda **frontalni theta (AF3, AF4) prema Pz alpha** (`computeIndices` -> `computePrimaryLoad` u `server/eeg/insight5.mjs`): uživo, sačuvani rezultati sesija, stari klasični prikaz i izvoz. Ranije napomene o theta/alpha na AF3 i AF4 su zastarele. Prosek je osetljiv na skokove kad je Pz alpha blizu nule.
+
+### Uputstvo za postavljanje uređaja pre provere signala (2026-12-15, local only)
+
+Ispitanik pre svake provere signala (uvodna sesija i pre Sesije 2, tj. kad je `signalCheckPending`) prvo vidi stranicu "Postavljanje uređaja": četiri crteža (Emotiv Insight, srpski i engleski, `frontend/src/assets/device-fit/step<N>-<sr|en>.svg`)
+sa koracima kao pravim tekstom (`translations.ts` `deviceFit`), napomenom šta sledi i dugmetom "Uređaj je postavljen, nastavi" koje pritiska ispitanik; dugme je lepljivo pri dnu ekrana.
+Posle njega ide provera signala sa dugmetom koje pritiska istraživač, kao do sada. Komponenta `features/device-fit`, grana u `study-login`; da je ispitanik video uputstvo pamti se u `sessionStorage` po ispitaniku i sesiji
+(aplikacija briše `?link=` iz adrese, pa se ponovnim otvaranjem linka u istom tabu uputstvo ne prikazuje opet). Nema izmene backend-a ni baze. Crteži se prave skriptom (Playwright, SVG po koracima); izvorna velika slika je bila u Downloads.
+Test: `docs/demo/ui-device-fit.mjs` (34 provere, simulirani odgovori servera); `ui-signal-check.mjs` i `dry-3-baseline-ui.mjs` ažurirani da kliknu i ovu stranicu.

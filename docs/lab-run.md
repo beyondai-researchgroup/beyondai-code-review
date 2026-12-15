@@ -46,7 +46,7 @@ Sve lokalne aplikacije moraju koristiti **istu bazu kao admin** (`Study__Databas
 1. Učesnik je u laboratoriji, uređaj je postavljen. Na stranici **EEG uživo** proverite da su sve elektrode zelene.
 2. Na stranici učesnika (Učesnici, klik na učesnika) kliknite **Otvori sesiju**. Otvara se novi tab sa Code Review aplikacijom i ličnim linkom.
    Dugme je zaključano dok prethodna sesija nije završena i dok ne prođe minimalni razmak (podrazumevano 120 minuta, podesivo u koraku protokola).
-3. **Provera signala** (samo istraživanje sa EEG-om; na početku laboratorijskog dana, pre Introa, i pre Sesije 2; Sesija 1 posle Introa je nema): učesnik na svom ekranu vidi samo dve glave (kontakt elektroda i kvalitet EEG signala, uživo po elektrodi).
+3. **Postavljanje uređaja i provera signala** (samo istraživanje sa EEG-om; na početku laboratorijskog dana, pre Introa, i pre Sesije 2; Sesija 1 posle Introa je nema): učesnik prvo vidi uputstvo kako se postavlja uređaj (četiri crteža, srpski ili engleski) i pritiska „Uređaj je postavljen, nastavi“. Zatim na svom ekranu vidi samo dve glave (kontakt elektroda i kvalitet EEG signala, uživo po elektrodi).
    Kad je signal stabilan, **vi** kliknete **Nastavi** na učesnikovom ekranu. Dugme se odbija dok uređaj nije povezan sa portalom. Dugme „Pusti na review“ u adminu čeka da se provera i podešavanje završe.
    Isključuje se u koraku protokola (`signalCheck: false`).
 4. Učesnik prolazi vođeno podešavanje instrumenta: oči otvorene, oči zatvorene, pauza (30 s), čitanje u tišini, prekucavanje teksta (ostale faze po 1 minut, ukupno 4:30). Aplikacija sama šalje markere

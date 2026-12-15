@@ -1,4 +1,6 @@
-@if (signalCheckPending()) {
+@if (signalCheckPending() && !deviceFitDone()) {
+  <app-device-fit (continued)="onDeviceFitContinued()"></app-device-fit>
+} @else if (signalCheckPending()) {
   <app-signal-check [participantId]="baselineParticipantId" [linkToken]="baselineLinkToken" (completed)="onSignalCompleted()"></app-signal-check>
 } @else if (baselinePending()) {
   <app-baseline [participantId]="baselineParticipantId" [linkToken]="baselineLinkToken" (completed)="onBaselineCompleted()"></app-baseline>

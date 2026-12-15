@@ -1,0 +1,190 @@
+:host {
+  display: contents;
+}
+
+.fit {
+  width: 100%;
+  max-width: 1000px;
+  margin-block: auto;
+  padding: 2.25rem 2rem 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  background: var(--loader-bg);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.3);
+  color: var(--text-primary);
+}
+
+.fit-title {
+  margin: 0;
+  font-size: 1.5rem;
+  font-weight: 700;
+  color: var(--loader-title);
+}
+
+.fit-text {
+  margin: 0;
+  font-size: 1rem;
+  line-height: 1.6;
+}
+
+.fit-legend {
+  margin: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.85rem;
+  color: var(--text-secondary);
+}
+
+.fit-legend__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: #4ade80;
+  border: 2px solid #fff;
+  box-shadow: 0 0 0 1px var(--border-strong);
+}
+
+.fit-steps {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(340px, 1fr));
+  gap: 16px;
+}
+
+.fit-step {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 1rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--bg-surface);
+}
+
+.fit-step__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.fit-step__no {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  font-weight: 700;
+  color: var(--btn-text);
+  background: var(--btn-bg);
+}
+
+.fit-step__title {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.fit-step__body {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+/* The drawings have their own light ground, so they read the same in both themes. */
+.fit-step__art {
+  margin-top: auto;
+  border-radius: 8px;
+  border: 1px solid var(--border-strong);
+  background: #f2f7f4;
+  overflow: hidden;
+
+  img {
+    display: block;
+    width: 100%;
+    height: auto;
+  }
+}
+
+.fit-next {
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  padding: 1rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 10px;
+  background: var(--bg-surface-alt);
+}
+
+.fit-next__icon {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  color: var(--btn-text);
+  background: var(--btn-bg);
+}
+
+.fit-next__title {
+  margin: 0 0 4px;
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+
+.fit-next__text {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+/* The button stays in view while the steps are scrolled; it still sits below them. The page body has 2rem of padding under the card,
+   so the bar is pushed down by the same amount to rest on the bottom edge of the window. */
+.fit-actions {
+  position: sticky;
+  bottom: -2rem;
+  margin-inline: -2rem;
+  padding: 14px 2rem 1.25rem;
+  background: var(--loader-bg);
+  border-top: 1px solid var(--border);
+  border-radius: 0 0 12px 12px;
+}
+
+.fit-btn {
+  padding: 0.75rem 1.5rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--btn-text);
+  background: var(--btn-bg);
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+
+  &:hover {
+    background: var(--btn-bg-hover);
+  }
+}
+
+@media (max-width: 640px) {
+  .fit {
+    padding: 1.5rem 1rem 0;
+  }
+
+  .fit-steps {
+    grid-template-columns: 1fr;
+  }
+
+  .fit-actions {
+    margin-inline: -1rem;
+    padding-inline: 1rem;
+  }
+}

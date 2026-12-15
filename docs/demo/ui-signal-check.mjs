@@ -58,6 +58,10 @@ for (const theme of ['dark', 'light']) {
 
   psql(`UPDATE "ParticipantSession" SET "SignalCheckDoneAt"=NULL WHERE ${where(2)}`);
   await page.goto(`${FE}/?link=${tok}`);
+  // The fitting guide comes first; its button moves on to the signal check.
+  await page.waitForSelector('[data-testid=device-fit]', { timeout: 30000 });
+  check(`${theme}: the fitting guide comes before the signal check`, (await page.locator('[data-testid=signal-check]').count()) === 0);
+  await page.click('[data-testid=device-fit-continue]');
   await page.waitForSelector('[data-testid=signal-check]', { timeout: 30000 });
   check(`${theme}: the signal check page is shown`, true);
   check(`${theme}: two cards`, (await page.locator('.signal-card').count()) === 2);

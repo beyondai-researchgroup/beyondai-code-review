@@ -21,7 +21,11 @@ const log = (...a) => console.log(new Date().toISOString().slice(11, 19), ...a);
 
 await page.goto('http://localhost:4202/?link=' + tok);
 // A research with EEG starts with the signal check: the researcher presses Continue on the participant's screen.
-await page.waitForSelector('[data-testid=baseline], [data-testid=signal-check]', { timeout: 20000 });
+await page.waitForSelector('[data-testid=baseline], [data-testid=signal-check], [data-testid=device-fit]', { timeout: 20000 });
+if (await page.locator('[data-testid=device-fit]').count()) {
+  await page.click('[data-testid=device-fit-continue]');
+  await page.waitForSelector('[data-testid=baseline], [data-testid=signal-check]', { timeout: 20000 });
+}
 if (await page.locator('[data-testid=signal-check]').count()) {
   await shot('00-signal-check');
   log('signal check visible, pressing Continue');

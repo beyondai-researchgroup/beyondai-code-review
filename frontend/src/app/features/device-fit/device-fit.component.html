@@ -1,0 +1,34 @@
+<section class="fit" data-testid="device-fit">
+  <h1 class="fit-title">{{ copy().title }}</h1>
+  <p class="fit-text">{{ copy().intro }}</p>
+  <p class="fit-legend"><span class="fit-legend__dot" aria-hidden="true"></span>{{ copy().legend }}</p>
+
+  <ol class="fit-steps">
+    @for (s of steps(); track s.n) {
+      <li class="fit-step" [attr.data-testid]="'device-fit-step-' + s.n">
+        <div class="fit-step__head">
+          <span class="fit-step__no" aria-hidden="true">{{ s.n }}</span>
+          <h2 class="fit-step__title">{{ s.title }}</h2>
+        </div>
+        <p class="fit-step__body">{{ s.body }}</p>
+        <div class="fit-step__art">
+          <img [src]="s.img" [alt]="s.title" width="682" height="528" />
+        </div>
+      </li>
+    }
+  </ol>
+
+  <div class="fit-next">
+    <span class="fit-next__icon" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="22" height="22"><path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" /></svg>
+    </span>
+    <div>
+      <h2 class="fit-next__title">{{ copy().nextTitle }}</h2>
+      <p class="fit-next__text">{{ copy().nextText }}</p>
+    </div>
+  </div>
+
+  <div class="fit-actions">
+    <button type="button" class="fit-btn" data-testid="device-fit-continue" (click)="continued.emit()">{{ copy().continue }}</button>
+  </div>
+</section>

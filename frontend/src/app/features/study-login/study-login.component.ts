@@ -10,6 +10,7 @@ import { ThemeService } from '../../core/services/theme.service';
 import { ReviewMode } from '../../core/models/review-mode.model';
 import { PrLoadedEvent } from '../pr-loader/pr-loader.component';
 import { BaselineComponent } from '../baseline/baseline.component';
+import { DeviceFitComponent } from '../device-fit/device-fit.component';
 import { SignalCheckComponent } from '../signal-check/signal-check.component';
 
 /**
@@ -25,7 +26,7 @@ import { SignalCheckComponent } from '../signal-check/signal-check.component';
 @Component({
   selector: 'app-study-login',
   standalone: true,
-  imports: [FormsModule, BaselineComponent, SignalCheckComponent],
+  imports: [FormsModule, BaselineComponent, DeviceFitComponent, SignalCheckComponent],
   templateUrl: './study-login.component.html',
   styleUrl: './study-login.component.scss'
 })
@@ -53,6 +54,8 @@ export class StudyLoginComponent implements OnDestroy {
   readonly baselinePending = signal(false);
   /** Laboratory design: the headset signal check (two head diagrams) comes before the baseline. */
   readonly signalCheckPending = signal(false);
+  /** The fitting guide that comes before the signal check has been read (remembered per session, so a reload does not show it again). */
+  readonly deviceFitDone = signal(false);
   /** Laboratory design: the baseline is done and the participant waits until the researcher lets them start the review. */
   readonly reviewPending = signal(false);
   private releasePoll: ReturnType<typeof setInterval> | null = null;
@@ -240,6 +243,7 @@ export class StudyLoginComponent implements OnDestroy {
     if (res.signalCheckPending) {
       this.loading.set(false);
       this.resolvingLink.set(false);
+      this.deviceFitDone.set(sessionStorage.getItem(this.deviceFitKey()) === '1');
       this.signalCheckPending.set(true);
       return;
     }
@@ -261,6 +265,16 @@ export class StudyLoginComponent implements OnDestroy {
     this.stopReleasePoll();
     this.reviewPending.set(false);
     this.openReview();
+  }
+
+  private deviceFitKey(): string {
+    return `device-fit:${this.baselineParticipantId}:${this.dbSessionId ?? ''}`;
+  }
+
+  /** The participant has fitted the device: the signal check follows. */
+  onDeviceFitContinued(): void {
+    sessionStorage.setItem(this.deviceFitKey(), '1');
+    this.deviceFitDone.set(true);
   }
 
   /** The signal check is finished: the login state now says whether the baseline comes next. */

@@ -137,6 +137,16 @@ export interface Translations {
   studyWaitingUnlock: string;
   studyReviewWaitingTitle: string;
   studyReviewWaitingText: string;
+  /** How to fit the headset, shown before the signal check (four drawings, their steps and a "Continue" button for the participant). */
+  deviceFit: {
+    title: string;
+    intro: string;
+    legend: string;
+    steps: { title: string; body: string }[];
+    nextTitle: string;
+    nextText: string;
+    continue: string;
+  };
   /** Headset signal check shown before the instrument setup (two live head diagrams and a "Continue" button the researcher presses). */
   signalCheck: {
     title: string;
@@ -367,6 +377,20 @@ export const translations: Record<Lang, Translations> = {
     studyWaitingUnlock: 'Sesija može da se otvori posle {time}.',
     studyReviewWaitingTitle: 'Merenje je završeno',
     studyReviewWaitingText: 'Sačekajte istraživača. Zadatak počinje tek kad Vas on pusti, a ova stranica će se sama otvoriti.',
+    deviceFit: {
+      title: 'Postavljanje uređaja',
+      intro: 'Pogledajte sva četiri koraka, pa probajte sami uz pomoć istraživača. Istraživač je pre toga navlažio senzore i uključio uređaj.',
+      legend: 'senzor (dodiruje glavu)',
+      steps: [
+        { title: 'Navucite ga pažljivo', body: 'Polako ga prevucite preko glave. Kućište sa natpisom EMOTIV dolazi iznad i iza levog uha.' },
+        { title: 'Iza levog uha, na kožu', body: 'Sklonite kosu. Crni deo mora ravno da leži na koži iza uha, uz blag pritisak. Po potrebi ga malo savijte.' },
+        { title: 'Čelo: tri prsta iznad obrva', body: 'Prednju ručicu namestite tako da senzori budu na čelu, otprilike tri prsta iznad obrva.' },
+        { title: 'Zadnja ručica preko temena', body: 'Kraću ručicu pomerite nekoliko puta tamo-amo kroz kosu, da senzor dođe do kože glave.' }
+      ],
+      nextTitle: 'Šta sledi',
+      nextText: 'Kada postavite uređaj, pritisnite dugme ispod. Na sledećoj stranici se proverava signal: kada su sve elektrode zelene, spremni ste. Ako neka nije, držite taj senzor blago pritisnut nekoliko sekundi ili ga pomerite kroz kosu. Ako i dalje nije zelena, pozovite istraživača.',
+      continue: 'Uređaj je postavljen, nastavi'
+    },
     signalCheck: {
       title: 'Provera signala',
       intro: 'Istraživač postavlja uređaj na Vašu glavu. Ostanite mirni dok se signal ne stabilizuje. Merenje počinje tek kad istraživač potvrdi da je signal dobar.',
@@ -594,6 +618,20 @@ export const translations: Record<Lang, Translations> = {
     studyWaitingUnlock: 'The session can be opened after {time}.',
     studyReviewWaitingTitle: 'The measurement is finished',
     studyReviewWaitingText: 'Please wait for the researcher. The task only starts when they let you begin, and this page will open by itself.',
+    deviceFit: {
+      title: 'Fitting the device',
+      intro: 'Look through all four steps, then try it yourself with the researcher\'s help. The researcher has already moistened the sensors and switched the device on.',
+      legend: 'sensor (touches the head)',
+      steps: [
+        { title: 'Pull it on gently', body: 'Slowly slide it over your head. The housing marked EMOTIV sits above and behind your left ear.' },
+        { title: 'Behind the left ear, on the skin', body: 'Move the hair aside. The black part must lie flat on the skin behind the ear, with light pressure. Bend it slightly if needed.' },
+        { title: 'Forehead: three fingers above the eyebrows', body: 'Place the front arm so the sensors sit on the forehead, about three fingers above the eyebrows.' },
+        { title: 'Rear arm over the crown', body: 'Move the shorter arm back and forth a few times through the hair, so the sensor reaches the scalp.' }
+      ],
+      nextTitle: 'What comes next',
+      nextText: 'When the device is on, press the button below. The next page checks the signal: when all electrodes are green you are ready. If one is not, hold that sensor gently pressed for a few seconds or move it through the hair. If it is still not green, call the researcher.',
+      continue: 'The device is on, continue'
+    },
     signalCheck: {
       title: 'Signal check',
       intro: 'The researcher is fitting the device on your head. Stay still while the signal settles. The measurement only starts once the researcher confirms the signal is good.',
