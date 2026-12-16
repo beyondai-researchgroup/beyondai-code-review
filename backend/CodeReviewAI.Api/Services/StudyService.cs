@@ -321,7 +321,23 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         await using var conn = await _dataSource.Value.OpenConnectionAsync(ct);
         var phases = await ReadBaselinePhasesAsync(conn, participantId, sessionId, ct);
         var done = phases.Count == BaselinePhases.Order.Length && phases.All(p => p.EndedAt is not null);
-        return new BaselineStatus(phases, done);
+        return new BaselineStatus(phases, done, await ReadTextVariantAsync(conn, participantId, sessionId, ct));
+    }
+
+    /// <summary>1 for the first review session of the laboratory protocol, 2 for the second: each setup has its own reading and typing text.</summary>
+    private static async Task<int> ReadTextVariantAsync(NpgsqlConnection conn, string participantId, int sessionId, CancellationToken ct)
+    {
+        await using var cmd = new NpgsqlCommand(
+            """
+            SELECT ps."SequenceOrder"
+            FROM "ParticipantSession" ps JOIN "Participant" p ON p."Guid" = ps."ParticipantGuid"
+            WHERE p."ParticipantId" = @pid AND ps."SessionId" = @sid
+            LIMIT 1
+            """, conn);
+        cmd.Parameters.AddWithValue("pid", participantId);
+        cmd.Parameters.AddWithValue("sid", sessionId);
+        var order = await cmd.ExecuteScalarAsync(ct);
+        return order is int n && n >= 2 ? 2 : 1;
     }
 
     private static async Task<List<BaselinePhaseRow>> ReadBaselinePhasesAsync(NpgsqlConnection conn, string participantId, int sessionId, CancellationToken ct)

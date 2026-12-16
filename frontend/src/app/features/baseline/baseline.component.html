@@ -66,11 +66,10 @@
             }
             @case ('READING') {
               <p class="passage-label">{{ copy().readingLabel }}</p>
-              <p class="passage" data-testid="baseline-reading">{{ copy().readingText }}</p>
+              <p class="passage" data-testid="baseline-reading">{{ readingText() }}</p>
             }
             @case ('TYPING') {
-              <p class="passage-label">{{ copy().typingLabel }}</p>
-              <p class="passage" data-testid="baseline-typing-source">{{ copy().typingText }}</p>
+              <p class="passage" data-testid="baseline-typing-source">{{ typingText() }}</p>
               <textarea
                 class="typing-field"
                 data-testid="baseline-typing"

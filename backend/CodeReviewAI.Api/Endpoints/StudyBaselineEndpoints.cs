@@ -140,6 +140,7 @@ internal static partial class StudyEndpoints
         order = BaselinePhases.Order,
         durationSeconds = BaselinePhases.DurationSeconds,
         durations = BaselinePhases.Durations,
+        textVariant = status.TextVariant,
         done = status.Done,
         phases = status.Phases.Select(p => new { phase = p.Phase, startedAt = p.StartedAt, endedAt = p.EndedAt, typedChars = p.TypedChars })
     };
@@ -152,7 +153,7 @@ internal static partial class StudyEndpoints
         var eegNow = await eegGuard.CheckAsync(body.ParticipantId.Trim(), ct);
         return Results.Ok(new
         {
-            participantId = body.ParticipantId.Trim(), sessionId, sessionName, order = BaselinePhases.Order, durationSeconds = BaselinePhases.DurationSeconds, durations = BaselinePhases.Durations,
+            participantId = body.ParticipantId.Trim(), sessionId, sessionName, order = BaselinePhases.Order, durationSeconds = BaselinePhases.DurationSeconds, durations = BaselinePhases.Durations, textVariant = status.TextVariant,
             done = status.Done,
             phases = status.Phases.Select(p => new { phase = p.Phase, startedAt = p.StartedAt, endedAt = p.EndedAt, typedChars = p.TypedChars }),
             eeg = new { required = eegNow.Required, connected = eegNow.Connected }

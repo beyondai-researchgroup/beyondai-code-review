@@ -51,6 +51,10 @@ export class BaselineComponent implements OnInit, OnDestroy {
   /** Length of the phase that is running or comes next. */
   readonly phaseSeconds = computed(() => this.secondsOf(this.phase()));
   readonly copy = computed(() => this.t().baseline);
+  /** 1 for the first laboratory review session, 2 for the second: each setup has its own reading and typing text (same topic). */
+  readonly textVariant = signal<1 | 2>(1);
+  readonly readingText = computed(() => (this.textVariant() === 2 ? this.copy().readingText2 : this.copy().readingText));
+  readonly typingText = computed(() => (this.textVariant() === 2 ? this.copy().typingText2 : this.copy().typingText));
   readonly phaseCopy = computed(() => this.copy().phases[this.phase()]);
   /** Fraction of the phase that has passed (drives the ring). */
   readonly progress = computed(() => 1 - this.secondsLeft() / this.phaseSeconds());
@@ -114,6 +118,7 @@ export class BaselineComponent implements OnInit, OnDestroy {
 
   private applyStatus(s: BaselineStatusResponse): void {
     this.order.set(s.order);
+    this.textVariant.set(s.textVariant === 2 ? 2 : 1);
     if (s.durationSeconds > 0) this.defaultSeconds.set(s.durationSeconds);
     this.durations.set(s.durations ?? {});
     this.eegMissing.set(!!s.eeg?.required && !s.eeg.connected);

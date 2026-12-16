@@ -4131,3 +4131,9 @@ sa koracima kao pravim tekstom (`translations.ts` `deviceFit`), napomenom šta s
 Posle njega ide provera signala sa dugmetom koje pritiska istraživač, kao do sada. Komponenta `features/device-fit`, grana u `study-login`; da je ispitanik video uputstvo pamti se u `sessionStorage` po ispitaniku i sesiji
 (aplikacija briše `?link=` iz adrese, pa se ponovnim otvaranjem linka u istom tabu uputstvo ne prikazuje opet). Nema izmene backend-a ni baze. Crteži se prave skriptom (Playwright, SVG po koracima); izvorna velika slika je bila u Downloads.
 Test: `docs/demo/ui-device-fit.mjs` (34 provere, simulirani odgovori servera); `ui-signal-check.mjs` i `dry-3-baseline-ui.mjs` ažurirani da kliknu i ovu stranicu.
+
+### Podešavanje instrumenta: različiti tekstovi po sesiji; poruka kad nema termina (2026-12-16, local only)
+
+- **Tekstovi za čitanje i prekucavanje** su različiti u prvoj i drugoj laboratorijskoj sesiji (ista tema: istorija i stanovništvo Srbije, drugi tekst). Backend (`GetBaselineStatusAsync` → `BaselineStatus.TextVariant`, odgovor `textVariant`) javlja 1 za `SequenceOrder` do 1 i 2 za drugu sesiju; frontend (`baseline.component`, `readingText2`/`typingText2` u `translations.ts`) bira tekst. Stariji backend ne šalje polje i frontend tada uvek koristi prvi tekst. Podnaslov „Prekucajte tekst što tačnije i brže možete“ je uklonjen (ključ `typingLabel` obrisan). Backend treba restartovati da bi druga sesija dobila drugi tekst (restart prekida sesije u toku).
+- **Forms (stranica koraka učesnika)**: korak zakazivanja bez slobodnih termina (`NO_SLOTS_AVAILABLE` iz motora) više ne prikazuje grešku nego informativnu poruku „Trenutno nema dostupnih termina…“ (`PORTAL.NO_SLOTS`); ostale greške ostaju opšta poruka.
+- Testovi: `docs/demo/ui-baseline-texts.mjs` (20 provera), `docs/demo/ui-portal-no-slots.mjs` (7), `dotnet test` 85/85.

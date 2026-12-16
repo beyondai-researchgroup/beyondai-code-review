@@ -52,8 +52,8 @@ public static class BaselinePhases
 /// <summary>One recorded baseline phase of a session.</summary>
 public record BaselinePhaseRow(string Phase, DateTime StartedAt, DateTime? EndedAt, int? TypedChars);
 
-/// <summary>The baseline of one session: the phases recorded so far.</summary>
-public record BaselineStatus(IReadOnlyList<BaselinePhaseRow> Phases, bool Done);
+/// <summary>The baseline of one session: the phases recorded so far. <c>TextVariant</c> is 1 for the first laboratory review session and 2 for the second (the reading and typing texts differ, on the same topic).</summary>
+public record BaselineStatus(IReadOnlyList<BaselinePhaseRow> Phases, bool Done, int TextVariant = 1);
 
 /// <summary>
 /// What produced an assistant reply, stored next to it so the AI condition can be shown to be the same for every participant:

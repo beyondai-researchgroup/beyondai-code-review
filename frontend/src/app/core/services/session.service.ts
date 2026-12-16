@@ -90,6 +90,8 @@ export interface BaselineStatusResponse {
   durationSeconds: number;
   /** Length of every phase by name (seconds). Older backends do not send it. */
   durations?: Partial<Record<BaselinePhaseName, number>>;
+  /** 1 = first laboratory review session, 2 = second (they have different reading and typing texts). Older backends do not send it. */
+  textVariant?: 1 | 2;
   done: boolean;
   phases: { phase: BaselinePhaseName; startedAt: string; endedAt: string | null; typedChars: number | null }[];
   /** Present on the status answer: does the research need the EEG device and is it connected now? */
