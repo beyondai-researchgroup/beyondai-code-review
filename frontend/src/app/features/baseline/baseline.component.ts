@@ -69,6 +69,11 @@ export class BaselineComponent implements OnInit, OnDestroy {
   readonly phaseLabel = computed(() => this.copy().phaseOf.replace('{n}', String(this.index() + 1)).replace('{total}', String(this.order().length)));
   readonly secondsLabel = computed(() => this.copy().secondsLeft.replace('{s}', String(Math.ceil(this.secondsLeft()))));
 
+  /** The introduction lists every activity with its length ("Oči zatvorene (60 s)"). */
+  durationLabel(phase: BaselinePhaseName): string {
+    return `${Math.round(this.secondsOf(phase))} s`;
+  }
+
   /** How long the given phase lasts: what the backend sent, else the old rule (the pause is half a minute, never longer than a normal phase). */
   private secondsOf(phase: BaselinePhaseName | undefined): number {
     if (!phase) return this.defaultSeconds();

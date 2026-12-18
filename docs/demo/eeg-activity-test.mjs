@@ -1,0 +1,36 @@
+// Last activity on the live EEG page (2026-12): it stays visible while the recorder is between recordings, participant ids are compared without regard to case,
+// and it is hidden only while the recorder records a DIFFERENT participant. Needs an admin API with this code (env ADMIN_PORT, default 4312).
+import fs from 'node:fs';
+import { createRequire } from 'node:module';
+const { token, engineSecret, sleep } = await import('./dry-run-helpers.mjs');
+const REPO = 'C:/Users/Andrej/Documents/admin-dashboard-andrejkatin';
+const WebSocket = createRequire(`${REPO}/package.json`)('ws');
+const env = Object.fromEntries(fs.readFileSync(`${REPO}/.env.local`, 'utf8').split(/\r?\n/).filter((l) => /^[A-Z_]+=/.test(l)).map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]));
+const PORT = process.env.ADMIN_PORT ?? 4312;
+let ok = 0, bad = 0;
+const check = (n, c, x = '') => { c ? ok++ : bad++; console.log(c ? 'PASS' : 'FAIL', n, c ? '' : x); };
+const rec = new WebSocket(`ws://127.0.0.1:${PORT}/api/admin/eeg-live/ingest`, { headers: { 'x-eeg-live-secret': env.EEG_LIVE_SECRET } });
+const status = { recording: false, participantId: 'P-Act' };
+let timer;
+rec.on('open', () => { timer = setInterval(() => rec.readyState === 1 && rec.send(JSON.stringify({ type: 'status', recording: status.recording, participantId: status.participantId, phase: '', headset: 'X', simulated: false })), 300); });
+let last = null;
+const view = new WebSocket(`ws://127.0.0.1:${PORT}/api/admin/eeg-live/ws`);
+view.on('open', () => view.send(JSON.stringify({ type: 'auth', token })));
+view.on('message', (d) => { const m = JSON.parse(d.toString()); if (m.type === 'state') last = m; });
+await sleep(1500);
+const post = (b) => fetch(`http://localhost:${PORT}/api/protocol-engine/live-activity`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Engine-Secret': engineSecret }, body: JSON.stringify(b) });
+check('live-activity accepted', (await post({ participantId: 'p-act', kind: 'FILE', detail: 'a.cs' })).status === 204);
+await sleep(1500);
+check('shown although the recorder is not in the recording state', last?.lastActivity?.kind === 'FILE', JSON.stringify(last?.lastActivity));
+status.recording = true; status.participantId = 'P-ACT';
+await sleep(1200);
+check('shown while recording, participant ids match regardless of case', last?.lastActivity?.detail === 'a.cs', JSON.stringify(last?.lastActivity));
+status.participantId = 'someone-else';
+await sleep(1200);
+check('hidden while the recorder records a different participant', last?.lastActivity === null, JSON.stringify(last?.lastActivity));
+status.recording = false;
+await sleep(1200);
+check('shown again once nobody else is being recorded', last?.lastActivity?.detail === 'a.cs', JSON.stringify(last?.lastActivity));
+check('age grows', (last?.lastActivity?.ageMs ?? 0) > 3000, JSON.stringify(last?.lastActivity));
+clearInterval(timer); rec.close(); view.close();
+console.log(`${ok} passed, ${bad} failed`); process.exit(bad ? 1 : 0);

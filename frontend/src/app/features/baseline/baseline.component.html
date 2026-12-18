@@ -19,7 +19,7 @@
       <p class="baseline-note">{{ copy().introNote }}</p>
       <ol class="baseline-list">
         @for (p of order(); track p) {
-          <li>{{ copy().phases[p].title }}</li>
+          <li>{{ copy().phases[p].title }} ({{ durationLabel(p) }})</li>
         }
       </ol>
       @if (eegMissing()) {

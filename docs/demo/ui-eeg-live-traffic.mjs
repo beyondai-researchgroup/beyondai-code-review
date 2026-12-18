@@ -92,7 +92,7 @@ await shoot('4-below');
 
 for (const { lang, theme, page } of pages) {
   const none = (await page.locator('[data-testid=last-activity]').innerText()).replace(/\s+/g, ' ');
-  if (lang === 'sr') check(`${lang}: before any activity the line says so`, /snimanje/i.test(none), none);
+  if (lang === 'sr') check(`${lang}: before any activity the line says so`, /pregled/i.test(none), none);
   const post = (body) => fetch(`${API}/api/protocol-engine/live-activity`, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Engine-Secret': engineSecret }, body: JSON.stringify(body) });
   await post({ participantId: 'p-traffic', kind: 'FILE', detail: 'src/Wallet/Locking.cs' });
   await page.waitForFunction(() => /Locking\.cs/.test(document.querySelector('[data-testid=last-activity]')?.textContent ?? ''), null, { timeout: 8000 });

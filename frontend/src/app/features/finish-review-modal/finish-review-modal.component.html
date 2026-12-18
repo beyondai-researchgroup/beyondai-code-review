@@ -1,7 +1,7 @@
-<div class="modal-backdrop" (click)="close()">
-  <div class="modal-dialog" role="dialog" aria-modal="true" [attr.aria-label]="t().finishModalTitle" (click)="$event.stopPropagation()">
+<div class="modal-backdrop" (click)="onBackdropClick()">
+  <div #dialog class="modal-dialog" role="dialog" aria-modal="true" [attr.aria-label]="t().finishModalTitle" [style.transform]="'translate(' + offset().x + 'px, ' + offset().y + 'px)'" (click)="$event.stopPropagation()">
 
-    <div class="modal-header">
+    <div class="modal-header" data-testid="decision-drag-handle" (pointerdown)="dragStart($event)" (pointermove)="dragMove($event)" (pointerup)="dragEnd($event)" (pointercancel)="dragEnd($event)">
       <h2 class="modal-title">{{ t().finishModalTitle }}</h2>
       <button
         class="modal-close"
