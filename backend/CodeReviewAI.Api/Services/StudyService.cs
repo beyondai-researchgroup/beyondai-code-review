@@ -337,7 +337,8 @@ internal sealed class StudyService : IStudyService, IAsyncDisposable
         cmd.Parameters.AddWithValue("pid", participantId);
         cmd.Parameters.AddWithValue("sid", sessionId);
         var order = await cmd.ExecuteScalarAsync(ct);
-        return order is int n && n >= 2 ? 2 : 1;
+        // SequenceOrder is a SMALLINT, so Npgsql hands back a short: convert instead of matching on int (that never matched).
+        return order is null or DBNull ? 1 : Convert.ToInt32(order) >= 2 ? 2 : 1;
     }
 
     private static async Task<List<BaselinePhaseRow>> ReadBaselinePhasesAsync(NpgsqlConnection conn, string participantId, int sessionId, CancellationToken ct)

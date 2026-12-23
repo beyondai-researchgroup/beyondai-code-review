@@ -128,6 +128,7 @@ const mapConfig = (c) => {
   const cfg = JSON.parse(JSON.stringify(c ?? {}));
   if (Array.isArray(cfg.sequenceByGroup)) cfg.sequenceByGroup = cfg.sequenceByGroup.map((g) => ({ ...g, groupId: groupMap.get(g.groupId) ?? g.groupId, sessions: (g.sessions ?? []).map((s) => ({ ...s, prConfigId: prMap.get(s.prConfigId) ?? s.prConfigId })) }));
   if (Array.isArray(cfg.modeByGroup)) cfg.modeByGroup = cfg.modeByGroup.map((g) => ({ ...g, groupId: groupMap.get(g.groupId) ?? g.groupId }));
+  if (Array.isArray(cfg.sequencePool?.prConfigIds)) cfg.sequencePool.prConfigIds = cfg.sequencePool.prConfigIds.map((id) => prMap.get(id) ?? id);
   if (Array.isArray(cfg.reviewQueue)) cfg.reviewQueue = cfg.reviewQueue.map((r) => ({ ...r, prConfigId: prMap.get(r.prConfigId) ?? r.prConfigId }));
   if (Array.isArray(cfg.questionnaireByGroup)) cfg.questionnaireByGroup = cfg.questionnaireByGroup.map((g) => ({ ...g, groupId: groupMap.get(g.groupId) ?? g.groupId, questionnaireId: qMap.get(g.questionnaireId) ?? g.questionnaireId }));
   return cfg;
